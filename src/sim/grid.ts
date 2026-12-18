@@ -7,6 +7,8 @@ export const ROOM_TEMP = 20;
 export const FLAG_UPDATED = 1;
 export const FLAG_WET = 2;
 export const FLAG_BURNING = 4;
+/** Liquids: set while the cell is flowing left, so a stream keeps its direction. */
+export const FLAG_FLOW_LEFT = 8;
 
 /**
  * The world grid as a struct of arrays (one entry per cell, index = y * size + x).
@@ -29,6 +31,9 @@ export interface Grid {
   readonly flags: Uint8Array;
   /** 1 inside the ball, 0 outside. Precomputed once. */
   readonly mask: Uint8Array;
+  /** First and last live x of each row (rowMin > rowMax for a row with no live cells). */
+  readonly rowMin: Int16Array;
+  readonly rowMax: Int16Array;
   /** Plant species and growth stage, soil moisture, anchored bit. */
   readonly aux: Uint16Array;
 }
@@ -44,6 +49,8 @@ export function createGrid(size: number): Grid {
   const cy = size / 2;
   const radius = ballRadius(size);
   const mask = new Uint8Array(n);
+  const rowMin = new Int16Array(size).fill(size);
+  const rowMax = new Int16Array(size).fill(-1);
   const r2 = radius * radius;
   let liveCount = 0;
   for (let y = 0; y < size; y++) {
@@ -53,6 +60,8 @@ export function createGrid(size: number): Grid {
       if (dx * dx + dy * dy < r2) {
         mask[y * size + x] = 1;
         liveCount++;
+        if (x < rowMin[y]) rowMin[y] = x;
+        rowMax[y] = x;
       }
     }
   }
@@ -70,6 +79,8 @@ export function createGrid(size: number): Grid {
     vy: new Float32Array(n),
     flags: new Uint8Array(n),
     mask,
+    rowMin,
+    rowMax,
     aux: new Uint16Array(n),
   };
   clearGrid(grid);
@@ -87,6 +98,47 @@ export function clearGrid(g: Grid): void {
   g.vy.fill(0);
   g.flags.fill(0);
   g.aux.fill(0);
+}
+
+/** Resets one cell to empty, room-temperature air. */
+export function emptyCell(g: Grid, i: number): void {
+  g.type[i] = EMPTY;
+  g.shade[i] = 0;
+  g.temp[i] = ROOM_TEMP;
+  g.life[i] = 0;
+  g.vx[i] = 0;
+  g.vy[i] = 0;
+  g.flags[i] = 0;
+  g.aux[i] = 0;
+}
+
+/** Swaps everything stored in two cells, so a moving cell carries its whole state. */
+export function swapCells(g: Grid, a: number, b: number): void {
+  const { type, shade, temp, life, vx, vy, flags, aux } = g;
+  let t: number = type[a];
+  type[a] = type[b];
+  type[b] = t;
+  t = shade[a];
+  shade[a] = shade[b];
+  shade[b] = t;
+  t = temp[a];
+  temp[a] = temp[b];
+  temp[b] = t;
+  t = life[a];
+  life[a] = life[b];
+  life[b] = t;
+  t = vx[a];
+  vx[a] = vx[b];
+  vx[b] = t;
+  t = vy[a];
+  vy[a] = vy[b];
+  vy[b] = t;
+  t = flags[a];
+  flags[a] = flags[b];
+  flags[b] = t;
+  t = aux[a];
+  aux[a] = aux[b];
+  aux[b] = t;
 }
 
 export function idx(g: Grid, x: number, y: number): number {

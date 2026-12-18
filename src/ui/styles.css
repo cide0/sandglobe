@@ -2,6 +2,9 @@
   color-scheme: dark;
   --bg: #0f1424;
   --text: #d7eefb;
+  --line: #2b4566;
+  --shadow: #0a0e1a;
+  --selected: #f4fbff;
 }
 
 * {
@@ -60,4 +63,149 @@ body {
   background: rgb(10 14 26 / 80%);
   border: 1px solid #1d2f4a;
   pointer-events: none;
+}
+
+/* Toolbar: a bottom bar on portrait phones, a side panel in landscape. */
+#toolbar {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+  max-width: 560px;
+  margin: 8px auto 0;
+  padding: 8px;
+  background: #141d33;
+  border: 2px solid var(--line);
+  box-shadow: 0 2px 0 var(--shadow);
+}
+
+.palette {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.palette::-webkit-scrollbar {
+  display: none;
+}
+
+.tool-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.tool {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 56px;
+  min-height: 56px;
+  padding: 5px 6px 4px;
+  font: inherit;
+  color: var(--text);
+  background: #1b2742;
+  border: 2px solid var(--line);
+  border-radius: 0;
+  box-shadow: 0 2px 0 var(--shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.tool:active {
+  transform: translateY(2px);
+  box-shadow: none;
+  background: #16203a;
+}
+
+.tool[aria-pressed='true'] {
+  border-color: var(--selected);
+  background: #24345a;
+}
+
+.tool:focus-visible {
+  outline: 2px solid var(--selected);
+  outline-offset: 2px;
+}
+
+.tool .label {
+  font-size: 11px;
+  line-height: 1;
+  letter-spacing: 0.02em;
+}
+
+.icon,
+.swatch {
+  display: block;
+  width: 32px;
+  height: 32px;
+  image-rendering: pixelated;
+}
+
+.tool .swatch {
+  border: 2px solid var(--shadow);
+}
+
+.current {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 4px;
+}
+
+.current .swatch,
+.current .icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
+.current .swatch {
+  border: 2px solid var(--shadow);
+}
+
+.current .name {
+  overflow: hidden;
+  font-size: 16px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (orientation: landscape) {
+  #app {
+    flex-direction: row;
+  }
+
+  #toolbar {
+    width: auto;
+    max-width: none;
+    margin: 0 0 0 8px;
+    align-self: center;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .palette {
+    display: grid;
+    grid-template-columns: repeat(2, 56px);
+    overflow: visible;
+  }
+
+  .tool-row {
+    display: grid;
+    grid-template-columns: repeat(2, 56px);
+  }
+
+  .current {
+    grid-column: 1 / -1;
+    padding: 0;
+  }
 }

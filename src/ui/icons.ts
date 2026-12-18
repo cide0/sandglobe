@@ -1,0 +1,124 @@
+import { MATERIALS } from '../sim/materials';
+import { Rng } from '../util/rng';
+
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * A pixel-art icon from a bitmap: one string per row, one character per pixel,
+ * '.' for transparent and any other character looked up in `colors`.
+ * Drawn as SVG rects with crisp edges, so it stays sharp at any size.
+ */
+export function pixelIcon(rows: readonly string[], colors: Record<string, string>): SVGSVGElement {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${rows[0].length} ${rows.length}`);
+  svg.setAttribute('shape-rendering', 'crispEdges');
+  svg.setAttribute('aria-hidden', 'true');
+  svg.classList.add('icon');
+  rows.forEach((row, y) => {
+    // Merge runs of one colour into a single rect.
+    for (let x = 0; x < row.length;) {
+      const ch = row[x];
+      let end = x + 1;
+      while (end < row.length && row[end] === ch) end++;
+      if (ch !== '.') {
+        const r = document.createElementNS(SVG_NS, 'rect');
+        r.setAttribute('x', String(x));
+        r.setAttribute('y', String(y));
+        r.setAttribute('width', String(end - x));
+        r.setAttribute('height', '1');
+        r.setAttribute('fill', colors[ch]);
+        svg.append(r);
+      }
+      x = end;
+    }
+  });
+  return svg;
+}
+
+const INK = '#1d2f4a';
+
+export function eraserIcon(): SVGSVGElement {
+  return pixelIcon(
+    [
+      '................',
+      '................',
+      '................',
+      '.......oooooooo.',
+      '......oppppppwwo',
+      '.....oplppppwwwo',
+      '....opppppppwwo.',
+      '...oppppppwwwo..',
+      '..oppppppwwwo...',
+      '.ooooooooooo....',
+      '..ddddddddd.....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+    { o: INK, p: '#e98aa2', l: '#f7c3cf', w: '#d7eefb', d: '#0a0e1a' },
+  );
+}
+
+export function clearIcon(): SVGSVGElement {
+  // An empty ball with a few sparkles: what the globe looks like after Clear.
+  return pixelIcon(
+    [
+      '................',
+      '.....oooooo.....',
+      '...oo......oo...',
+      '..o..h.......o..',
+      '..o.h....s...o..',
+      '.o.h....sss...o.',
+      '.o.......s....o.',
+      '.o..s.........o.',
+      '.o.sss.....s..o.',
+      '.o..s.........o.',
+      '..o.......s..o..',
+      '..o..........o..',
+      '...oo......oo...',
+      '.....oooooo.....',
+      '....bbbbbbbb....',
+      '...bbbbbbbbbb...',
+    ],
+    { o: '#7fb2d6', h: '#f4fbff', s: '#f4d27a', b: '#8a5a2b' },
+  );
+}
+
+/** A dot whose size shows the brush radius (index 0 to 3). */
+export function brushIcon(index: number): SVGSVGElement {
+  const r = [0.9, 2.6, 4.4, 6.6][index];
+  const rows: string[] = [];
+  for (let y = 0; y < 16; y++) {
+    let row = '';
+    for (let x = 0; x < 16; x++) {
+      const d = Math.hypot(x + 0.5 - 8, y + 0.5 - 8);
+      row += d < r - 1 ? 'f' : d < r ? 'o' : '.';
+    }
+    rows.push(row);
+  }
+  return pixelIcon(rows, { f: '#d7eefb', o: '#9fd0ee' });
+}
+
+/**
+ * A grainy swatch of a material, drawn from its own palette with a fixed seed,
+ * so the toolbar uses exactly the colours you will see in the globe.
+ */
+export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = pixels;
+  c.height = pixels;
+  c.className = 'swatch';
+  c.setAttribute('aria-hidden', 'true');
+  const ctx = c.getContext('2d')!;
+  const palette = MATERIALS[material].palette;
+  const rng = new Rng(material * 7919 + 1);
+  for (let y = 0; y < pixels; y++) {
+    for (let x = 0; x < pixels; x++) {
+      ctx.fillStyle = palette[rng.int(palette.length)];
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  return c;
+}
