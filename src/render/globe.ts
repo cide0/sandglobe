@@ -23,6 +23,24 @@ export function globeLayout(size: number): GlobeLayout {
   };
 }
 
+/**
+ * The largest whole number of device pixels per art pixel at which a frame of
+ * width × height art pixels fits a box of availWidth × availHeight CSS pixels.
+ * Never below 1, so a tiny box overflows rather than blurring the art.
+ */
+export function integerScale(
+  width: number,
+  height: number,
+  availWidth: number,
+  availHeight: number,
+  dpr: number,
+): number {
+  return Math.max(
+    1,
+    Math.floor(Math.min((availWidth * dpr) / width, (availHeight * dpr) / height)),
+  );
+}
+
 /** Cheap integer hash for repeatable wood grain. */
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;

@@ -1,7 +1,7 @@
 import type { Grid } from '../sim/grid';
 import { EMPTY, MATERIALS, WALL } from '../sim/materials';
 import { COLORS, packHex } from './color';
-import { drawBack, drawFront, globeLayout, type GlobeLayout } from './globe';
+import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
 
 const SHADES = 4;
 
@@ -94,12 +94,18 @@ export class Renderer {
    */
   fit(availWidth: number, availHeight: number, dpr: number): number {
     const { width, height } = this.layout;
-    const scale = Math.max(
-      1,
-      Math.floor(Math.min((availWidth * dpr) / width, (availHeight * dpr) / height)),
-    );
-    this.canvas.style.width = `${(width * scale) / dpr}px`;
-    this.canvas.style.height = `${(height * scale) / dpr}px`;
+    const scale = integerScale(width, height, availWidth, availHeight, dpr);
+    const style = this.canvas.style;
+    style.width = `${(width * scale) / dpr}px`;
+    style.height = `${(height * scale) / dpr}px`;
+
+    // Centring can leave the canvas on a fraction of a device pixel (e.g. left = 542.5),
+    // which makes art pixels uneven or soft. Nudge it onto the device-pixel grid.
+    style.transform = '';
+    const r = this.canvas.getBoundingClientRect();
+    const nudgeX = (Math.round(r.left * dpr) - r.left * dpr) / dpr;
+    const nudgeY = (Math.round(r.top * dpr) - r.top * dpr) / dpr;
+    if (nudgeX !== 0 || nudgeY !== 0) style.transform = `translate(${nudgeX}px, ${nudgeY}px)`;
     return scale;
   }
 }

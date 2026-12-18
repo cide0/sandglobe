@@ -584,7 +584,18 @@ Design for a phone held in portrait first, then let the layout spread out on wid
 
 Build in ten milestones, each ending in something you can try on the live site. Deploying the empty skeleton first (M0) means every later milestone ships the moment it is merged.
 
-*Diagram: First playable at M2; discovery, plants, animals and sharing build on it (build order · 10 milestones, M0 to M9)*
+| Milestone | Scope | Done when |
+| --- | --- | --- |
+| M0 · Skeleton and deploy | Vite + TypeScript, lint, Vitest (local), AGENTS.md, README, MIT licence, .gitignore, favicon, deploy workflow | A push to `main` puts a blank Sandglobe page live on GitHub Pages |
+| M1 · Ball and rendering | 256 × 256 circular grid, integer-scaled pixel canvas, glass rim and base, responsive mobile layout | A crisp empty globe fits every screen from 360 px wide up |
+| M2 · First playable | Sand and water, pouring brush, eraser, clear, material palette, fixed-timestep loop, first sim tests | Sand piles and water levels out on a phone at 60 fps |
+| M3 · Shaking | Gravity in any direction, velocity and wall bounce, drag-to-shake, shake button, phone motion and tilt | A shake throws material around the ball and it settles naturally |
+| M4 · Materials and discovery | Unlock system, hints, unlock animation, Discovery book, localStorage save, backup code, Sandbox mode | You start with 6 materials and your unlocks survive closing the browser |
+| M5 · Reactions and heat | Reaction table, temperature field, glass, steam, fire, acid, gunpowder, Aether and its holographic shimmer | Every recipe in the unlock tree works from the starting 6 (reachability test passes) |
+| M6 · Plants and seeds | Growth tips, 8 species from grass to oak trees, soil moisture, fruit that drops when the globe is shaken | An acorn grows into an oak and shaking the globe drops its acorns |
+| M7 · Eggs and animals | Sprite layer, 7 species, hatching, rare breeding with babies that grow up, death animation, tumbling | A chick hatches, wanders around, and lands safely after a hard shake |
+| M8 · Scenes and sound | Forest, house, beach, volcano and winter scenes with animals; 8-bit sound effects, discovery jingle, mute | Lava burns the forest, snow piles on the house roof, and each event is audible |
+| M9 · Sharing and polish | Share links, GIF export, sparkles, droplets on the glass, ball wobble, home-screen install | A shared link opens on another phone and the manual mobile checklist passes |
 
 M2 is the first version worth showing people; M3 (shaking) is the feature that makes it a snow globe rather than a generic sand game, so it comes before the bigger material set.
 
