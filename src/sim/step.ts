@@ -6,6 +6,7 @@ import { updateGas } from './behaviours/gas';
 import { updateLiquid } from './behaviours/liquid';
 import { updatePowder } from './behaviours/powder';
 import { stepHeat } from './heat';
+import { PLANT_EVERY, stepPlants } from './plants';
 import { react } from './reactions';
 import { createRings, type Rings } from './turn';
 import { createWaves, stepWaves, type Waves } from './waves';
@@ -15,6 +16,8 @@ import { Rng } from '../util/rng';
 export interface World {
   readonly grid: Grid;
   readonly rng: Rng;
+  /** The plants' own random numbers, so plants never change how the rest plays out. */
+  readonly plantRng: Rng;
   /** Gravity and the shake push. Change them with setWorldGravity. */
   readonly gravity: Gravity;
   /** The ball's cells as rings, for turning the contents with the glass. */
@@ -33,6 +36,7 @@ export function createWorld(size: number, seed: number): World {
   return {
     grid,
     rng: new Rng(seed),
+    plantRng: new Rng(seed ^ 0x5eed1e55),
     gravity: createGravity(size),
     rings: createRings(grid),
     waves: createWaves(size),
@@ -48,9 +52,9 @@ export function setWorldGravity(w: World, gx: number, gy: number, px = 0, py = 0
 }
 
 /**
- * One simulation tick. Order (filled in by later milestones): apply motion,
- * move cells, let liquid bodies flow (waves), run reactions, diffuse heat, grow
- * plants, update animals.
+ * One simulation tick. Order: apply motion, move cells, let liquid bodies flow
+ * (waves), run reactions, diffuse heat, grow plants (every PLANT_EVERY ticks), and
+ * (in a later milestone) update animals.
  *
  * Cells are scanned starting from the side gravity points to (bottom-up for normal
  * gravity, left first when it points left), so a falling column moves as one; along
@@ -64,7 +68,7 @@ export function step(w: World): void {
   const g = w.grid;
   const rng = w.rng;
   const m = w.gravity;
-  const { type, flags, rowMin, rowMax, size } = g;
+  const { type, flags, aux, rowMin, rowMax, size } = g;
   const notUpdated = ~FLAG_UPDATED & 0xff;
   for (let i = 0; i < flags.length; i++) flags[i] &= notUpdated;
   m.ditherX = rng.float();
@@ -93,6 +97,7 @@ export function step(w: World): void {
       flags[i] |= FLAG_UPDATED;
       const family = FAMILY[t];
       if (family === FAMILY_POWDER) {
+        if (aux[i] !== 0) continue; // fruit hanging on its plant (plants.ts shakes it loose)
         const d = powderFarChance > 0 && rng.float() < powderFarChance ? powderFar : powderNear;
         updatePowder(g, rng, m, d, i, t);
       } else if (family === FAMILY_LIQUID) {
@@ -106,4 +111,5 @@ export function step(w: World): void {
   stepWaves(g, w.waves, m, w.scanLeftToRight);
   react(g, rng, w.events, w.tick);
   stepHeat(g, rng, w.events, w.tick);
+  if (w.tick % PLANT_EVERY === 0) stepPlants(g, w.plantRng, w.events, m, w.tick);
 }

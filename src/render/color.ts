@@ -10,6 +10,16 @@ export function packHex(hex: string, alpha = 255): number {
   return ((alpha << 24) | (b << 16) | (g << 8) | r) >>> 0;
 }
 
+/** Mixes two packed colours: f = 0 gives a, 1 gives b. */
+export function mix(a: number, b: number, f: number): number {
+  const ch = (shift: number): number => {
+    const x = (a >> shift) & 0xff;
+    const y = (b >> shift) & 0xff;
+    return Math.round(x + (y - x) * f) << shift;
+  };
+  return (0xff000000 | ch(16) | ch(8) | ch(0)) >>> 0;
+}
+
 /** Shared UI and art colours. Material colours live in sim/materials.ts. */
 export const COLORS = {
   background: '#0f1424',

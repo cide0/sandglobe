@@ -9,7 +9,7 @@
 export type Family = 'empty' | 'static' | 'powder' | 'solid' | 'liquid' | 'gas';
 
 /** How the renderer draws a material beyond its palette. */
-export type Effect = 'none' | 'glow' | 'flicker' | 'glitter' | 'aether' | 'twinkle';
+export type Effect = 'none' | 'glow' | 'flicker' | 'glitter' | 'aether' | 'twinkle' | 'pulse';
 
 export interface Material {
   readonly id: number;
@@ -32,7 +32,7 @@ export interface Material {
    */
   readonly palette: readonly string[];
   readonly effect: Effect;
-  /** Internal (sparks): never in the palette, never a discovery. */
+  /** Internal (sparks, grown plant parts): never in the palette, never a discovery. */
   readonly hidden: boolean;
 
   // Heat (°C, game scale). See heat.ts.
@@ -123,6 +123,27 @@ export const WOOD = 37;
 export const LEAVES = 38;
 export const BERRIES = 39;
 export const SPARK = 40;
+// Seeds (M6): poured like sand, they sprout on the right soil (see plants.ts).
+export const FLOWER_SEED = 41;
+export const BERRY_SEED = 42;
+export const ACORN = 43;
+export const PINE_CONE = 44;
+export const CACTUS_SEED = 45;
+export const SEAWEED_SPORE = 46;
+export const MUSHROOM_SPORE = 47;
+// Plant parts: grown, never poured (hidden), anchored like wood.
+export const GRASS = 48;
+export const DRY_GRASS = 49;
+export const STEM = 50;
+export const FLOWER = 51;
+export const ROOT = 52;
+export const NEEDLES = 53;
+export const CACTUS = 54;
+export const SEAWEED = 55;
+export const MUSHROOM = 56;
+export const MUSHROOM_CAP = 57;
+/** Wilted or frozen leaves and petals: loose and light, they fall and drift. */
+export const DRY_LEAVES = 58;
 
 /** "Never": a threshold no temperature reaches. */
 const NEVER_HOT = 32000;
@@ -166,6 +187,10 @@ function powder(e: Omit<Entry, 'family'>): Entry {
 }
 function liquid(e: Omit<Entry, 'family'>): Entry {
   return { conduct: 0.5, ...e, family: 'liquid' };
+}
+/** A grown plant part: anchored (static), never in the palette. */
+function part(e: Omit<Entry, 'family' | 'density' | 'hidden'>): Entry {
+  return { conduct: 0.1, ...e, family: 'static', density: 10000, hidden: true };
 }
 function gas(e: Omit<Entry, 'family' | 'density'>): Entry {
   return { conduct: 0.2, ...e, family: 'gas', density: 1 };
@@ -230,9 +255,10 @@ const ENTRIES: Entry[] = [
     coldTo: STONE,
   }),
   powder({
+    // Heavier than salt water, so a seed dropped in the sea sinks and can sprout there.
     id: GRASS_SEED,
     name: 'grass seeds',
-    density: 110,
+    density: 120,
     friction: 0.3,
     palette: ['#9bc45a', '#c9b46a', '#7ea544', '#b39a52'],
     conduct: 0.15,
@@ -538,7 +564,7 @@ const ENTRIES: Entry[] = [
     effect: 'glitter',
   }),
   {
-    // Anchored: trunks and planks stay where they are put (plants grow it in M6).
+    // Anchored: trunks and planks stay where they are put (trees grow it).
     id: WOOD,
     name: 'wood',
     family: 'static',
@@ -583,6 +609,163 @@ const ENTRIES: Entry[] = [
     life: 6,
     lifeSpread: 14,
     rise: 0.25,
+  }),
+  powder({
+    id: FLOWER_SEED,
+    name: 'flower seeds',
+    density: 120,
+    friction: 0.3,
+    palette: ['#e98aa2', '#5c4a2a', '#f4d35e', '#7a6038'],
+    conduct: 0.15,
+    igniteAt: 200,
+    burnLife: 40,
+  }),
+  powder({
+    id: BERRY_SEED,
+    name: 'berry seeds',
+    density: 120,
+    friction: 0.3,
+    palette: ['#b8324a', '#6a4a2a', '#8a2438', '#7ea544'],
+    conduct: 0.15,
+    igniteAt: 200,
+    burnLife: 40,
+  }),
+  powder({
+    // Also the oak's fruit: it hangs in the crown until a shake knocks it down.
+    id: ACORN,
+    name: 'acorns',
+    density: 150,
+    friction: 0.5,
+    palette: ['#8a5a2b', '#6b4220', '#b07a3f', '#5a3a1c'],
+    conduct: 0.15,
+    igniteAt: 250,
+    burnLife: 60,
+  }),
+  powder({
+    id: PINE_CONE,
+    name: 'pine cones',
+    density: 130,
+    friction: 0.6,
+    palette: ['#7a4f2a', '#5c3b1f', '#93623a', '#4a2f18'],
+    conduct: 0.15,
+    igniteAt: 250,
+    burnLife: 60,
+  }),
+  powder({
+    id: CACTUS_SEED,
+    name: 'cactus seeds',
+    density: 120,
+    friction: 0.2,
+    palette: ['#2a2a22', '#5f9a4a', '#3a3a2c', '#4a7f3a'],
+    conduct: 0.15,
+    igniteAt: 300,
+    burnLife: 30,
+  }),
+  powder({
+    // Fine and floaty; it still sinks in salt water, where it grows.
+    id: SEAWEED_SPORE,
+    name: 'seaweed spores',
+    density: 115,
+    friction: 0.2,
+    drift: 0.3,
+    palette: ['#3f7a4a', '#2f6038', '#5a9a62', '#7ab884'],
+  }),
+  powder({
+    id: MUSHROOM_SPORE,
+    name: 'mushroom spores',
+    density: 115,
+    friction: 0.2,
+    drift: 0.3,
+    palette: ['#c8584a', '#f2e6d8', '#a34438', '#d8c8b8'],
+    conduct: 0.15,
+    igniteAt: 200,
+    burnLife: 20,
+  }),
+  part({
+    id: GRASS,
+    name: 'grass',
+    palette: ['#5fae3e', '#4c9a32', '#74c24c', '#3f852a'],
+    igniteAt: 180,
+    burnLife: 12,
+  }),
+  part({
+    id: DRY_GRASS,
+    name: 'dry grass',
+    palette: ['#c2a85a', '#ae9448', '#d4bc6c', '#9a823c'],
+    igniteAt: 150,
+    burnLife: 10,
+  }),
+  part({
+    id: STEM,
+    name: 'stem',
+    palette: ['#4f9a3a', '#3f852e', '#5fae46', '#367426'],
+    igniteAt: 180,
+    burnLife: 12,
+  }),
+  part({
+    // A flower's colour is its plant's: the cell's shade is set, not random.
+    id: FLOWER,
+    name: 'flower',
+    palette: ['#f27fa6', '#f4d35e', '#f6f0ff', '#b58cf2'],
+    igniteAt: 180,
+    burnLife: 10,
+  }),
+  part({
+    id: ROOT,
+    name: 'root',
+    palette: ['#b08a5c', '#9c784c', '#c09a6a', '#8a6a42'],
+    igniteAt: 300,
+    burnLife: 40,
+  }),
+  part({
+    id: NEEDLES,
+    name: 'pine needles',
+    palette: ['#2f6a3a', '#26582f', '#3a7a44', '#1f4a28'],
+    igniteAt: 200,
+    burnLife: 25,
+  }),
+  part({
+    // Burns poorly and needs almost no water.
+    id: CACTUS,
+    name: 'cactus',
+    palette: ['#4f9a4a', '#43863f', '#9ad08a', '#3a7a36'],
+    conduct: 0.2,
+    capacity: 2,
+    igniteAt: 500,
+    burnLife: 80,
+  }),
+  part({
+    id: SEAWEED,
+    name: 'seaweed',
+    palette: ['#3f8a4a', '#2f7038', '#55a05e', '#26602e'],
+  }),
+  part({
+    id: MUSHROOM,
+    name: 'mushroom stalk',
+    palette: ['#efe6d6', '#e0d4c0', '#f8f2e8', '#d4c6ae'],
+    igniteAt: 200,
+    burnLife: 20,
+  }),
+  part({
+    // Glows softly in the dark.
+    id: MUSHROOM_CAP,
+    name: 'mushroom cap',
+    palette: ['#d8433a', '#c2372f', '#e05a48', '#f6eee2'],
+    effect: 'pulse',
+    igniteAt: 200,
+    burnLife: 20,
+  }),
+  powder({
+    id: DRY_LEAVES,
+    name: 'dry leaves',
+    hidden: true,
+    density: 30,
+    friction: 0.6,
+    drift: 0.6,
+    palette: ['#b0703a', '#9a5a2a', '#c8884a', '#80481e'],
+    conduct: 0.1,
+    igniteAt: 150,
+    burnLife: 15,
   }),
 ];
 
@@ -659,6 +842,7 @@ export const EFFECT_FLICKER = 2;
 export const EFFECT_GLITTER = 3;
 export const EFFECT_AETHER = 4;
 export const EFFECT_TWINKLE = 5;
+export const EFFECT_PULSE = 6;
 const EFFECT_CODES: Record<Effect, number> = {
   none: EFFECT_NONE,
   glow: EFFECT_GLOW,
@@ -666,5 +850,6 @@ const EFFECT_CODES: Record<Effect, number> = {
   glitter: EFFECT_GLITTER,
   aether: EFFECT_AETHER,
   twinkle: EFFECT_TWINKLE,
+  pulse: EFFECT_PULSE,
 };
 export const EFFECT = Uint8Array.from(MATERIALS, (m) => EFFECT_CODES[m.effect]);

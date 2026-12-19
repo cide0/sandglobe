@@ -3,7 +3,21 @@ import { placeCell } from '../src/sim/brush';
 import { drainCreated } from '../src/sim/events';
 import { idx } from '../src/sim/grid';
 import {
+  ACORN,
+  AETHER,
+  ASH,
+  BERRIES,
+  BERRY_JUICE,
+  BERRY_SEED,
   CLAY,
+  COAL,
+  FLOWER_SEED,
+  GLITTER,
+  GRAVEL,
+  LEAVES,
+  NECTAR,
+  SALT,
+  WOOD,
   DIRT,
   FIRE,
   GLASS,
@@ -21,7 +35,7 @@ import {
 } from '../src/sim/materials';
 import { DISCOVERIES, discoveryOfMaterial, isMakeable } from '../src/progress/recipes';
 import { step, type World } from '../src/sim/step';
-import { fillRect, world } from './helpers';
+import { fillRect, run, world } from './helpers';
 
 /**
  * Every recipe that can be made by playing really works in the simulation: each
@@ -133,7 +147,153 @@ const SCENARIOS: Record<string, Scenario> = {
       fillRect(w, 28, 36, 36, 40, SULFUR);
     },
   },
+
+  // Plants (M6): seeds sprout on their soil; some grow into something new.
+  'flower-seeds': {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 8, 50, 56, 60, MUD);
+      fillRect(w, 24, 30, 40, 30, GRASS_SEED);
+    },
+  },
+  nectar: { ticks: 4000, setup: (w) => dampDirt(w, FLOWER_SEED) },
+  'berry-seeds': {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 8, 50, 56, 60, DIRT);
+      fillRect(w, 8, 49, 56, 49, ASH);
+      run(w, 120);
+      fillRect(w, 24, 30, 40, 30, FLOWER_SEED);
+    },
+  },
+  acorns: {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 8, 50, 56, 60, CLAY);
+      fillRect(w, 24, 30, 40, 30, BERRY_SEED);
+    },
+  },
+  wood: { ticks: 8000, setup: (w) => dampDirt(w, ACORN, 1) },
+  leaves: { ticks: 8000, setup: (w) => dampDirt(w, ACORN, 1) },
+  berries: { ticks: 8000, setup: (w) => dampDirt(w, BERRY_SEED, 1) },
+  'pine-cones': {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 8, 50, 56, 60, SNOW);
+      fillRect(w, 28, 30, 36, 30, ACORN);
+    },
+  },
+  'cactus-seeds': {
+    ticks: 3000,
+    setup: (w) => {
+      fillRect(w, 8, 56, 56, 60, LAVA);
+      fillRect(w, 8, 46, 56, 55, SAND);
+      fillRect(w, 24, 30, 40, 30, GRASS_SEED);
+    },
+  },
+  'seaweed-spores': {
+    ticks: 1500,
+    setup: (w) => {
+      fillRect(w, 8, 40, 56, 60, SALT_WATER);
+      fillRect(w, 24, 20, 40, 20, GRASS_SEED);
+    },
+  },
+  'mushroom-spores': {
+    ticks: 1500,
+    setup: (w) => {
+      fillRect(w, 8, 52, 56, 60, MUD);
+      fillRect(w, 24, 40, 40, 40, GRASS_SEED);
+      run(w, 60);
+      fillRect(w, 8, 36, 56, 50, MUD);
+    },
+  },
+
+  // Made from what plants make.
+  'berry-juice': {
+    ticks: 400,
+    setup: (w) => {
+      fillRect(w, 8, 52, 56, 60, BERRIES);
+      fillRect(w, 24, 36, 40, 40, GRAVEL);
+    },
+  },
+  honey: {
+    ticks: 2000,
+    setup: (w) => {
+      fillRect(w, 8, 56, 56, 60, LAVA);
+      fillRect(w, 8, 53, 56, 55, SAND);
+      fillRect(w, 8, 44, 56, 52, NECTAR);
+    },
+  },
+  sugar: {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 8, 54, 56, 60, LAVA);
+      fillRect(w, 16, 40, 48, 46, BERRY_JUICE);
+    },
+  },
+  coal: {
+    ticks: 3000,
+    setup: (w) => {
+      fillRect(w, 8, 56, 56, 60, LAVA);
+      fillRect(w, 8, 54, 56, 55, SAND);
+      fillRect(w, 24, 51, 40, 53, WOOD);
+      fillRect(w, 8, 40, 56, 53, SAND);
+    },
+  },
+  oil: {
+    ticks: 3000,
+    setup: (w) => {
+      fillRect(w, 8, 56, 56, 60, LAVA);
+      fillRect(w, 8, 54, 56, 55, MUD);
+      fillRect(w, 24, 51, 40, 53, LEAVES);
+      fillRect(w, 8, 40, 56, 53, MUD);
+    },
+  },
+  slime: {
+    ticks: 400,
+    setup: (w) => {
+      fillRect(w, 8, 52, 56, 60, MUD);
+      fillRect(w, 16, 40, 48, 44, NECTAR);
+    },
+  },
+  gunpowder: {
+    ticks: 600,
+    setup: (w) => {
+      // Side by side in thin stripes, so all three touch.
+      for (let x = 8; x <= 56; x++) fillRect(w, x, 50, x, 60, [COAL, SULFUR, SALT][x % 3]);
+    },
+  },
+  aether: {
+    ticks: 2000,
+    setup: (w) => {
+      fillRect(w, 8, 56, 56, 60, LAVA);
+      fillRect(w, 8, 52, 56, 55, GLITTER);
+      fillRect(w, 8, 44, 56, 51, NECTAR);
+    },
+  },
+  'gold-dust': {
+    ticks: 1500,
+    setup: (w) => {
+      fillRect(w, 8, 52, 56, 60, STONE);
+      fillRect(w, 8, 44, 56, 51, AETHER);
+    },
+  },
+  crystal: {
+    ticks: 1500,
+    setup: (w) => {
+      fillRect(w, 8, 52, 56, 60, GLASS);
+      fillRect(w, 8, 44, 56, 51, AETHER);
+    },
+  },
 };
+
+/** A bed of dirt, wet at one end by a pool of water, with `n` seeds dropped on it (or a row of them). */
+function dampDirt(w: World, seed: number, n = 9): void {
+  fillRect(w, 8, 48, 56, 60, DIRT);
+  fillRect(w, 8, 45, 20, 47, WATER);
+  run(w, 600);
+  fillRect(w, 32 - (n >> 1), 24, 32 + (n >> 1), 24, seed);
+}
 
 function lavaUnderWater(w: World): void {
   fillRect(w, 8, 50, 56, 60, LAVA);
@@ -197,6 +357,27 @@ describe('every makeable recipe works in the simulation', () => {
       'salt-water': [STONE, WATER],
       salt: [LAVA, SALT_WATER],
       acid: [WATER, SULFUR],
+      'flower-seeds': [MUD, GRASS_SEED],
+      nectar: [DIRT, WATER, FLOWER_SEED],
+      'berry-seeds': [DIRT, ASH, FLOWER_SEED],
+      acorns: [CLAY, BERRY_SEED],
+      wood: [DIRT, WATER, ACORN],
+      leaves: [DIRT, WATER, ACORN],
+      berries: [DIRT, WATER, BERRY_SEED],
+      'pine-cones': [SNOW, ACORN],
+      'cactus-seeds': [LAVA, SAND, GRASS_SEED],
+      'seaweed-spores': [SALT_WATER, GRASS_SEED],
+      'mushroom-spores': [MUD, GRASS_SEED],
+      'berry-juice': [BERRIES, GRAVEL],
+      honey: [LAVA, SAND, NECTAR],
+      sugar: [LAVA, BERRY_JUICE],
+      coal: [LAVA, SAND, WOOD],
+      oil: [LAVA, MUD, LEAVES],
+      slime: [MUD, NECTAR],
+      gunpowder: [COAL, SULFUR, SALT],
+      aether: [LAVA, GLITTER, NECTAR],
+      'gold-dust': [STONE, AETHER],
+      crystal: [GLASS, AETHER],
     };
     const starting = new Set(['sand', 'water', 'dirt', 'snow', 'lava', 'grass-seeds']);
     for (const d of makeable) {

@@ -23,6 +23,7 @@ describe('palette', () => {
       'molten-glass',
       'fire',
       'sulfur',
+      'cactus-seeds',
     ]);
   });
 
@@ -47,7 +48,8 @@ describe('palette', () => {
     p.reset();
     for (const d of DISCOVERIES) if (d.tier <= 1) p.merge([d.key]);
     const locked = paletteSlots(p, 'discovery').filter((s) => s.kind === 'locked');
-    expect(locked.map((s) => s.key)).not.toContain('nectar');
+    // Eggs hatch in a later update.
+    expect(locked.map((s) => s.key)).toContain('nectar');
     expect(locked.map((s) => s.key)).not.toContain('chicken-egg');
     for (const s of locked)
       expect(isMakeable(DISCOVERIES.find((d) => d.key === s.key)!)).toBe(true);

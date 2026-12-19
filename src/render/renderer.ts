@@ -5,6 +5,7 @@ import {
   EFFECT_FLICKER,
   EFFECT_GLITTER,
   EFFECT_GLOW,
+  EFFECT_PULSE,
   EFFECT_TWINKLE,
   EMPTY,
   FAMILY,
@@ -13,6 +14,7 @@ import {
   MATERIALS,
   WALL,
 } from '../sim/materials';
+import { aetherIndex, aetherTable } from './aether';
 import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
 
@@ -36,13 +38,15 @@ const RIPPLE_TICKS = 6;
 const GLOW_FROM = 300;
 const GLOW_FULL = 1100;
 const GLOW_STEPS = 32;
-/** Aether's colour sweep: this many colours, one cell every AETHER_TICKS ticks. */
-const AETHER_STEPS = 32;
-const AETHER_TICKS = 3;
-const AETHER_SWEEP = ['#8a4ad0', '#d45ac8', '#5ad4e8', '#6a3ab8'];
 /** Twinkle and glitter sparkle rates (out of 256 per cell per few ticks). */
 const TWINKLE = 2;
 const SPARKLE = 10;
+/** Mushroom caps glow softly: a slow wave of light, at most PULSE_MAX of the way to warm white. */
+const PULSE_TICKS = 3;
+const PULSE_MAX = 0.4;
+const PULSE_R = 255;
+const PULSE_G = 236;
+const PULSE_B = 190;
 
 /**
  * Draws the globe into a square canvas around the ball's centre, in art pixels: the
@@ -163,13 +167,7 @@ export class Renderer {
       this.glowRgb[k * 3 + 2] = 20 + 60 * f * f * f;
       this.glowMix[k] = 0.35 + 0.55 * f;
     }
-    this.aether = new Uint32Array(AETHER_STEPS);
-    for (let k = 0; k < AETHER_STEPS; k++) {
-      const pos = (k / AETHER_STEPS) * AETHER_SWEEP.length;
-      const a = packHex(AETHER_SWEEP[Math.floor(pos)]);
-      const b = packHex(AETHER_SWEEP[(Math.floor(pos) + 1) % AETHER_SWEEP.length]);
-      this.aether[k] = mix(a, b, pos - Math.floor(pos));
-    }
+    this.aether = aetherTable();
     this.materialColors = new Uint32Array(MATERIALS.length * SHADES);
     for (const m of MATERIALS) {
       for (let s = 0; s < SHADES; s++) {
@@ -198,7 +196,6 @@ export class Renderer {
     const salt = Math.imul(tick >> 2, 0x2c1b3c6d);
     const flickerSalt = Math.imul(tick, 0x632be5ab);
     const pulse = tick >> 2;
-    const sweep = (tick / AETHER_TICKS) | 0;
     const cycle = tick >> 3;
     const out = this.out;
     const tb = this.turnedBack;
@@ -227,6 +224,18 @@ export class Renderer {
           if (FAMILY[t] === FAMILY_LIQUID) {
             const above = gy > 0 ? type[i - size] : EMPTY;
             d = above === t ? depth[gx] + 1 : above === EMPTY ? 0 : BELOW;
+            // Aether's colour bands follow its depth, so a one-cell air gap in a
+            // sloshing column must not restart the count (or it shows as a streak).
+            if (
+              above === EMPTY &&
+              EFFECT[t] === EFFECT_AETHER &&
+              gy > 1 &&
+              type[i - 2 * size] === t
+            )
+              d = depth[gx] + 1;
+          } else if (t === EMPTY && gy > 0 && EFFECT[type[i - size]] === EFFECT_AETHER) {
+            // Carry Aether's depth through the gap (see above).
+            d = depth[gx] + 1;
           }
           depth[gx] = d;
         }
@@ -261,11 +270,10 @@ export class Renderer {
             // Lava and molten glass: bright streaks that slide across the glow.
             if (effect === EFFECT_GLOW && s >= BODY && ((gx * 3 + gy * 5 + pulse) & 31) < 3)
               s = BELOW;
-            c = colors[t * SHADES + s];
-            if (effect === EFFECT_AETHER && s !== DEPTHS) {
-              c = aether[(gx + (gy >> 1) + sweep) & (AETHER_STEPS - 1)];
-              if (h < SPARKLE) c = sparkle;
-            }
+            if (effect === EFFECT_AETHER) {
+              // Its own colours, carried by the cell (see aether.ts).
+              c = h < SPARKLE ? sparkle : aether[aetherIndex(shade[i], d, tick)];
+            } else c = colors[t * SHADES + s];
           } else if (effect === EFFECT_FLICKER) {
             c = colors[t * SHADES + ((Math.imul(i ^ flickerSalt, 0x9e3779b1) >>> 30) & 3)];
           } else if (effect === EFFECT_GLITTER) {
@@ -273,6 +281,14 @@ export class Renderer {
           } else {
             c = colors[t * SHADES + (shade[i] & (SHADES - 1))];
             if (effect === EFFECT_TWINKLE && h < TWINKLE) c = sparkle;
+            else if (effect === EFFECT_PULSE) {
+              const wave = (gx * 2 + gy * 3 + ((tick / PULSE_TICKS) | 0)) & 63;
+              const f = ((wave < 32 ? wave : 63 - wave) / 31) * PULSE_MAX;
+              const r = (c & 0xff) + (PULSE_R - (c & 0xff)) * f;
+              const g2 = ((c >> 8) & 0xff) + (PULSE_G - ((c >> 8) & 0xff)) * f;
+              const b = ((c >> 16) & 0xff) + (PULSE_B - ((c >> 16) & 0xff)) * f;
+              c = (0xff000000 | (b << 16) | (g2 << 8) | r) >>> 0;
+            }
           }
           // Anything hot glows, dull red to orange (lava has its own colours).
           const heat = temp[i];
@@ -398,14 +414,4 @@ export class Renderer {
     const s = Math.sin(rotation);
     return [this.layout.cx + c * dx + s * dy, this.layout.cy - s * dx + c * dy];
   }
-}
-
-/** Mixes two packed colours: f = 0 gives a, 1 gives b. */
-function mix(a: number, b: number, f: number): number {
-  const ch = (shift: number): number => {
-    const x = (a >> shift) & 0xff;
-    const y = (b >> shift) & 0xff;
-    return Math.round(x + (y - x) * f) << shift;
-  };
-  return (0xff000000 | ch(16) | ch(8) | ch(0)) >>> 0;
 }

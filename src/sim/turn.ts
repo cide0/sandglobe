@@ -39,7 +39,7 @@ export interface Rings {
     vx: Float32Array;
     vy: Float32Array;
     flags: Uint8Array;
-    aux: Uint16Array;
+    aux: Uint32Array;
   };
 }
 
@@ -82,7 +82,7 @@ export function createRings(g: Grid): Rings {
       vx: new Float32Array(longest),
       vy: new Float32Array(longest),
       flags: new Uint8Array(longest),
-      aux: new Uint16Array(longest),
+      aux: new Uint32Array(longest),
     },
   };
 }

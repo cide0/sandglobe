@@ -1,5 +1,12 @@
 import {
   ACID,
+  ACORN,
+  BERRY_SEED,
+  CACTUS_SEED,
+  FLOWER_SEED,
+  MUSHROOM_SPORE,
+  PINE_CONE,
+  SEAWEED_SPORE,
   AETHER,
   ASH,
   BERRIES,
@@ -57,8 +64,8 @@ export interface Discovery {
   /** Its id in the material table, once it exists in the simulation. */
   readonly material?: number;
   /**
-   * Its recipe needs something the simulation does not do yet (plants grow in M6,
-   * animals hatch in M7), so it cannot be made by playing, only poured in Sandbox.
+   * Its recipe needs something the simulation does not do yet (animals hatch in M7),
+   * so it cannot be made by playing.
    */
   readonly later?: boolean;
   /** Colours for its swatch in the book (the material table's palette once it has one). */
@@ -108,7 +115,7 @@ export const DISCOVERIES: readonly Discovery[] = [
     material: DIRT,
     colors: ['#7a5232', '#6a4529', '#8a5f3a'],
     recipe: 'In the globe from the start.',
-    description: 'Clumpy soil, where plants will grow.',
+    description: 'Clumpy soil, where plants grow. Mixed with water it turns to mud.',
   },
   {
     ...START,
@@ -261,7 +268,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'flower-seeds',
-    later: true,
+    material: FLOWER_SEED,
     name: 'Flower seeds',
     kind: 'seed',
     tier: 1,
@@ -354,7 +361,6 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'nectar',
-    later: true,
     material: NECTAR,
     name: 'Nectar',
     kind: 'material',
@@ -368,7 +374,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'berry-seeds',
-    later: true,
+    material: BERRY_SEED,
     name: 'Berry seeds',
     kind: 'seed',
     tier: 2,
@@ -396,7 +402,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 3.
   {
     key: 'acorns',
-    later: true,
+    material: ACORN,
     name: 'Acorns',
     kind: 'seed',
     tier: 3,
@@ -409,7 +415,6 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'wood',
-    later: true,
     material: WOOD,
     name: 'Wood',
     kind: 'material',
@@ -423,7 +428,6 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'leaves',
-    later: true,
     material: LEAVES,
     name: 'Leaves',
     kind: 'material',
@@ -437,7 +441,6 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'berries',
-    later: true,
     material: BERRIES,
     name: 'Berries',
     kind: 'material',
@@ -518,7 +521,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 4.
   {
     key: 'pine-cones',
-    later: true,
+    material: PINE_CONE,
     name: 'Pine cones',
     kind: 'seed',
     tier: 4,
@@ -531,7 +534,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'cactus-seeds',
-    later: true,
+    material: CACTUS_SEED,
     name: 'Cactus seeds',
     kind: 'seed',
     tier: 4,
@@ -544,7 +547,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'seaweed-spores',
-    later: true,
+    material: SEAWEED_SPORE,
     name: 'Seaweed spores',
     kind: 'seed',
     tier: 4,
@@ -557,7 +560,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'mushroom-spores',
-    later: true,
+    material: MUSHROOM_SPORE,
     name: 'Mushroom spores',
     kind: 'seed',
     tier: 4,

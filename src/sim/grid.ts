@@ -1,4 +1,5 @@
 import { EMPTY, WALL } from './materials';
+import { createPlants, resetPlants, type Plants } from './plantTable';
 
 /** Room temperature in °C; the glass slowly pulls the ball back towards it. */
 export const ROOM_TEMP = 20;
@@ -11,6 +12,13 @@ export const FLAG_BURNING = 4;
 export const FLAG_FLOW_LEFT = 8;
 /** Hit the glass hard enough to break (stone to gravel, glass to glitter); reactions.ts breaks it. */
 export const FLAG_CRACK = 16;
+/**
+ * Plant cells: grown in an even or an odd plant pass. A tip that has just grown into
+ * a cell the pass has still to reach must not grow again in the same pass; the
+ * mark is cleared the next pass (see plants.ts).
+ */
+export const FLAG_GROWN_EVEN = 32;
+export const FLAG_GROWN_ODD = 64;
 
 /**
  * The world grid as a struct of arrays (one entry per cell, index = y * size + x).
@@ -36,8 +44,13 @@ export interface Grid {
   /** First and last live x of each row (rowMin > rowMax for a row with no live cells). */
   readonly rowMin: Int16Array;
   readonly rowMax: Int16Array;
-  /** Plant species and growth stage, soil moisture, anchored bit. */
-  readonly aux: Uint16Array;
+  /**
+   * Plant cells: which plant they belong to and, for growth tips and hanging fruit,
+   * their role and state (see plants.ts for the bit layout). 0 for everything else.
+   */
+  readonly aux: Uint32Array;
+  /** The plants growing in the ball, indexed by the plant id in aux. */
+  readonly plants: Plants;
 }
 
 /** Ball radius for a grid size: a 4-cell margin is left for the glass rim. */
@@ -83,7 +96,8 @@ export function createGrid(size: number): Grid {
     mask,
     rowMin,
     rowMax,
-    aux: new Uint16Array(n),
+    aux: new Uint32Array(n),
+    plants: createPlants(),
   };
   clearGrid(grid);
   return grid;
@@ -100,6 +114,7 @@ export function clearGrid(g: Grid): void {
   g.vy.fill(0);
   g.flags.fill(0);
   g.aux.fill(0);
+  resetPlants(g.plants);
 }
 
 /** Resets one cell to empty, room-temperature air. */

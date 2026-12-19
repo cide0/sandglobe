@@ -46,6 +46,24 @@ import {
   WATER,
   WOOD,
   CRYSTAL,
+  FLOWER_SEED,
+  BERRY_SEED,
+  ACORN,
+  PINE_CONE,
+  CACTUS_SEED,
+  MUSHROOM_SPORE,
+  GRASS,
+  DRY_GRASS,
+  STEM,
+  FLOWER,
+  ROOT,
+  NEEDLES,
+  CACTUS,
+  SEAWEED,
+  SEAWEED_SPORE,
+  MUSHROOM,
+  MUSHROOM_CAP,
+  DRY_LEAVES,
 } from './materials';
 import type { Rng } from '../util/rng';
 
@@ -84,9 +102,27 @@ function ignites(by: number, fuels: number[], chance: number): Reaction[] {
   return fuels.map((b) => ({ a: by, b, chance, toA: by, toB: FIRE }));
 }
 
-const QUICK_FUELS = [OIL, HONEY, GRASS_SEED, BERRIES, SUGAR, SULFUR, LEAVES];
-const SLOW_FUELS = [WOOD, COAL];
-const ACID_EATS = [DIRT, STONE, MUD, CLAY, GRAVEL, WOOD, LEAVES, GRASS_SEED, BERRIES, SUGAR];
+const SEEDS = [GRASS_SEED, FLOWER_SEED, BERRY_SEED, ACORN, PINE_CONE, CACTUS_SEED, MUSHROOM_SPORE];
+const SOFT_PLANTS = [LEAVES, GRASS, DRY_GRASS, STEM, FLOWER, NEEDLES, MUSHROOM, MUSHROOM_CAP];
+const QUICK_FUELS = [OIL, HONEY, BERRIES, SUGAR, SULFUR, DRY_LEAVES, ...SEEDS, ...SOFT_PLANTS];
+const SLOW_FUELS = [WOOD, COAL, ROOT];
+const ACID_EATS = [
+  DIRT,
+  STONE,
+  MUD,
+  CLAY,
+  GRAVEL,
+  WOOD,
+  BERRIES,
+  SUGAR,
+  ROOT,
+  CACTUS,
+  SEAWEED,
+  SEAWEED_SPORE,
+  DRY_LEAVES,
+  ...SEEDS,
+  ...SOFT_PLANTS,
+];
 
 export const REACTIONS: readonly Reaction[] = [
   // Lava meets water: the lava sets to stone (now and then leaving sulfur), the water flashes to steam.
@@ -100,6 +136,9 @@ export const REACTIONS: readonly Reaction[] = [
   // Fire spreads: fast through oil, seeds and leaves, slowly into wood and coal.
   ...ignites(FIRE, QUICK_FUELS, 0.4),
   ...ignites(FIRE, SLOW_FUELS, 0.03),
+  // A cactus burns poorly.
+  ...ignites(FIRE, [CACTUS], 0.005),
+  ...ignites(LAVA, [CACTUS], 0.05),
   ...ignites(SPARK, [...QUICK_FUELS, ...SLOW_FUELS], 0.5),
   // Anything burning sets gunpowder off (transmute turns "catches fire" into a blast).
   ...ignites(FIRE, [GUNPOWDER], 0.9),
