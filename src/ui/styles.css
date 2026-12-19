@@ -102,6 +102,10 @@ body {
   align-items: stretch;
 }
 
+.tool-row .tool {
+  flex: 1;
+}
+
 .tool {
   flex: none;
   display: flex;
@@ -156,13 +160,23 @@ body {
   border: 2px solid var(--shadow);
 }
 
+/* The current material, floating over the top of the globe. It never takes a
+   tap, so the glass under it can still be grabbed. */
 .current {
-  flex: 1;
-  min-width: 0;
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 50%;
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 0 4px;
+  max-width: calc(100% - 16px);
+  padding: 4px 12px 4px 4px;
+  background: rgb(20 29 51 / 85%);
+  border: 2px solid var(--line);
+  box-shadow: 0 2px 0 var(--shadow);
+  transform: translateX(-50%);
+  pointer-events: none;
 }
 
 .current .swatch,
@@ -184,33 +198,92 @@ body {
   white-space: nowrap;
 }
 
-/* Top row: the Discovery / Sandbox switch, then the book and the menu. */
-.top-row {
-  display: flex;
-  gap: 8px;
-  align-items: stretch;
-}
-
+/* The Discovery / Sandbox switch: a row of its own, the two buttons set well apart
+   so the lit one stands out. */
 .modes {
-  flex: 1;
   display: flex;
-  min-width: 0;
+  gap: 16px;
 }
 
 .modes .tool {
   flex: 1;
   min-width: 0;
   min-height: 44px;
-  box-shadow: none;
-}
-
-.modes .tool + .tool {
-  border-left-width: 0;
 }
 
 .modes .tool .label {
   font-size: 13px;
   font-weight: 600;
+}
+
+/* Then the search box, the book and the menu. */
+.top-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 4px 0 8px;
+  background: var(--bg);
+  border: 2px solid var(--line);
+  cursor: text;
+}
+
+.search:focus-within {
+  border-color: var(--selected);
+}
+
+.search .icon {
+  flex: none;
+  width: 20px;
+  height: 20px;
+}
+
+.search input {
+  flex: 1;
+  min-width: 0;
+  height: 40px;
+  padding: 0;
+  /* 16px keeps iOS from zooming in on focus. */
+  font: inherit;
+  font-size: 16px;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  outline: none;
+  /* The page turns text selection off; a text box needs it back (iOS won't type
+     without it). */
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.search input::placeholder {
+  color: #7f9cc4;
+}
+
+/* Swatches the search hides, and the note when it finds nothing. */
+.tool[hidden],
+.no-match[hidden] {
+  display: none;
+}
+
+.no-match {
+  display: flex;
+  align-items: center;
+  min-height: 56px;
+  margin: 0;
+  padding: 0 4px;
+  font-size: 13px;
+  color: #7f9cc4;
+  white-space: nowrap;
 }
 
 .top-row > .tool {
@@ -571,58 +644,53 @@ body {
     flex-direction: row;
   }
 
+  /* Four columns: the mode switch spans them all; the search, book, menu and tools
+     stay put; only the materials scroll. */
   #toolbar {
     width: auto;
     max-width: none;
     margin: 0 0 0 8px;
-    align-self: center;
+    /* Always the full height, however few materials are found; the swatches
+       start at the top and the rest stays empty. */
+    align-self: stretch;
     max-height: 100%;
-    overflow-y: auto;
+    overflow: hidden;
+  }
+
+  .top-row,
+  .tool-row,
+  .palette {
+    flex: none;
+    display: grid;
+    grid-template-columns: repeat(4, 56px);
   }
 
   .palette {
-    display: grid;
-    grid-template-columns: repeat(2, 56px);
-    overflow: visible;
-  }
-
-  .tool-row {
-    display: grid;
-    grid-template-columns: repeat(2, 56px);
-  }
-
-  .top-row {
-    display: grid;
-    grid-template-columns: repeat(2, 56px);
+    flex: 0 1 auto;
+    min-height: 0;
+    /* Room at the sides and bottom for the pressed shadow and the focus ring; none
+       on top, so scrolled swatches stop cleanly under the tool row. */
+    margin: 0 -8px -8px;
+    padding: 0 8px 8px;
+    overflow: hidden auto;
+    overscroll-behavior: contain;
   }
 
   .modes {
+    flex: none;
+  }
+
+  .search {
+    grid-column: span 2;
+  }
+
+  .no-match {
     grid-column: 1 / -1;
-  }
-
-  .modes .tool {
-    padding-left: 1px;
-    padding-right: 1px;
-  }
-
-  .modes .tool .label {
-    font-size: 11px;
-  }
-
-  .current {
-    grid-column: 1 / -1;
-    padding: 0;
   }
 }
 
-/* Narrow phones: the tool row has no room left for the name; the swatch and the
-   labelled material button above it still show what is chosen. */
+/* Narrow phones: the five tool buttons still fit in one row at 360 px. */
 @media (orientation: portrait) and (max-width: 380px) {
-  .current .name {
-    display: none;
-  }
-
-  /* Five buttons and the current material still fit in one row at 360 px. */
   .tool-row {
     gap: 6px;
   }

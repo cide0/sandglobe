@@ -265,3 +265,28 @@ export function menuIcon(): SVGSVGElement {
     { o: INK, g: '#9fb4cf' },
   );
 }
+
+export function searchIcon(): SVGSVGElement {
+  // A magnifying glass.
+  return pixelIcon(
+    [
+      '................',
+      '....oooooo......',
+      '...orrrrrro.....',
+      '..orggggggro....',
+      '.orgglgggggro...',
+      '.orglggggggro...',
+      '.orggggggggro...',
+      '.orggggggggro...',
+      '.orggggggggro...',
+      '..orggggggro....',
+      '...orrrrrrho....',
+      '....oooooohho...',
+      '..........ohhho.',
+      '...........ohhho',
+      '............ohho',
+      '.............oo.',
+    ],
+    { o: INK, r: '#9fb4cf', g: '#2b4566', l: '#d7eefb', h: '#a0703a' },
+  );
+}

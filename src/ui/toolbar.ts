@@ -11,7 +11,9 @@ import {
   menuIcon,
   motionIcon,
   resetIcon,
+  searchIcon,
 } from './icons';
+import { matchesSearch } from './search';
 import { BRUSH_SIZES, type ToolState } from './tools';
 
 export function label(name: string): string {
@@ -57,11 +59,12 @@ export interface ToolbarActions {
 const TURN_KEY_STEP = Math.PI / 12;
 
 /**
- * The toolbar: a top row with the Discovery / Sandbox switch, the Discovery book
- * (with the count found) and the menu; a row of material swatches and locked "?"
- * slots; then a tool row with the current material (large, with its name), brush
- * size, eraser, Clear, Reset (stand the globe upright) and (on phones) the Motion
- * switch. Shaking and turning are done on the globe itself.
+ * The toolbar: the Discovery / Sandbox switch on a row of its own; a row with the
+ * material search, the Discovery book (with the count found) and the menu; a tool row with brush size, eraser, Clear,
+ * Reset (stand the globe upright) and (on phones) the Motion switch; then the
+ * material swatches and locked "?" slots, the only part that scrolls.
+ * The current material (large, with its name) floats over the top of the globe.
+ * Shaking and turning are done on the globe itself.
  * It edits the shared ToolState; the pointer reads it.
  */
 export class Toolbar {
@@ -69,6 +72,9 @@ export class Toolbar {
   private slots: Slot[] = [];
   private slotButtons: HTMLButtonElement[] = [];
   private readonly palette: HTMLElement;
+  private readonly search: HTMLInputElement;
+  /** Shown in the palette when the search finds nothing. */
+  private readonly noMatch: HTMLElement;
   private readonly modeButtons: Record<Mode, HTMLButtonElement>;
   private readonly bookButton: HTMLButtonElement;
   private readonly eraser: HTMLButtonElement;
@@ -76,8 +82,13 @@ export class Toolbar {
   private readonly current: HTMLElement;
   private readonly motionButton: HTMLButtonElement | null = null;
 
+  /**
+   * @param parent where the toolbar goes
+   * @param stage the globe's stage, over whose top the current material is shown
+   */
   constructor(
     parent: HTMLElement,
+    stage: HTMLElement,
     private readonly tools: ToolState,
     private readonly actions: ToolbarActions,
   ) {
@@ -85,8 +96,6 @@ export class Toolbar {
     bar.id = 'toolbar';
     bar.setAttribute('aria-label', 'Tools');
 
-    const top = document.createElement('div');
-    top.className = 'top-row';
     const modes = document.createElement('div');
     modes.className = 'modes';
     modes.setAttribute('role', 'group');
@@ -103,13 +112,34 @@ export class Toolbar {
     const menu = button('tool', 'Menu', 'Menu: backup, restore and reset');
     menu.prepend(menuIcon());
     menu.addEventListener('click', () => actions.menu());
-    top.append(modes, this.bookButton, menu);
+
+    // The search box filters the palette by name as you type.
+    const find = document.createElement('label');
+    find.className = 'search';
+    this.search = document.createElement('input');
+    this.search.type = 'search';
+    this.search.placeholder = 'Search';
+    this.search.setAttribute('aria-label', 'Search materials (/)');
+    this.search.autocomplete = 'off';
+    this.search.spellcheck = false;
+    this.search.setAttribute('autocapitalize', 'off');
+    this.search.enterKeyHint = 'go';
+    this.search.addEventListener('input', () => this.filter());
+    this.search.addEventListener('keydown', this.onSearchKey);
+    find.append(searchIcon(), this.search);
+
+    const top = document.createElement('div');
+    top.className = 'top-row';
+    top.append(find, this.bookButton, menu);
 
     this.palette = document.createElement('div');
     const palette = this.palette;
     palette.className = 'palette';
     palette.setAttribute('role', 'group');
     palette.setAttribute('aria-label', 'Materials');
+    this.noMatch = document.createElement('p');
+    this.noMatch.className = 'no-match';
+    this.noMatch.textContent = 'Nothing found';
 
     const row = document.createElement('div');
     row.className = 'tool-row';
@@ -133,7 +163,7 @@ export class Toolbar {
     reset.prepend(resetIcon());
     reset.addEventListener('click', () => actions.upright());
 
-    row.append(this.current, this.brush, this.eraser, clear, reset);
+    row.append(this.brush, this.eraser, clear, reset);
     if (actions.motion) {
       const motion = button('tool', 'Motion', 'Shake and tilt with the phone');
       motion.prepend(motionIcon());
@@ -143,8 +173,9 @@ export class Toolbar {
       row.append(motion);
     }
 
-    bar.append(top, palette, row);
+    bar.append(modes, top, row, palette);
     parent.append(bar);
+    stage.append(this.current);
 
     window.addEventListener('keydown', this.onKey);
     this.refresh();
@@ -175,7 +206,8 @@ export class Toolbar {
       b.dataset.key = slot.key;
       this.slotButtons.push(b);
     }
-    this.palette.replaceChildren(...this.slotButtons);
+    this.palette.replaceChildren(...this.slotButtons, this.noMatch);
+    this.filter(false);
     for (const m of ['discovery', 'sandbox'] as const) {
       this.modeButtons[m].setAttribute('aria-pressed', String(m === mode));
     }
@@ -192,6 +224,7 @@ export class Toolbar {
   revealSlot(key: string): HTMLButtonElement | undefined {
     const b = this.slotButtons.find((x) => x.dataset.key === key);
     if (!b) return undefined;
+    if (b.hidden) this.clearSearch();
     // Scroll only the palette (scrollIntoView could also shift the clipped page).
     const p = this.palette;
     const left = b.offsetLeft - p.offsetLeft;
@@ -244,6 +277,51 @@ export class Toolbar {
     this.refresh();
   }
 
+  /**
+   * Shows only the swatches whose name matches the search; locked "?" slots hide
+   * while searching. Typing scrolls the palette back to its start.
+   */
+  private filter(scroll = true): void {
+    const query = this.search.value;
+    const searching = query.trim() !== '';
+    let shown = 0;
+    this.slots.forEach((slot, n) => {
+      const visible =
+        !searching ||
+        (slot.kind === 'material' && matchesSearch(label(MATERIALS[slot.material].name), query));
+      this.slotButtons[n].hidden = !visible;
+      if (visible) shown++;
+    });
+    this.noMatch.hidden = shown > 0;
+    if (scroll) {
+      this.palette.scrollLeft = 0;
+      this.palette.scrollTop = 0;
+    }
+  }
+
+  private clearSearch(): void {
+    if (this.search.value === '') return;
+    this.search.value = '';
+    this.filter(false);
+  }
+
+  /** Enter picks the first match; Escape empties the box. Both close the keyboard. */
+  private readonly onSearchKey = (e: KeyboardEvent): void => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      const n = this.slotButtons.findIndex((b) => !b.hidden);
+      const slot = this.slots[n];
+      if (this.search.value.trim() !== '' && slot?.kind === 'material') {
+        this.select(slot.material);
+        this.search.blur();
+      }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      this.clearSearch();
+      this.search.blur();
+    }
+  };
+
   private async toggleMotion(): Promise<void> {
     const button = this.motionButton;
     if (!button || !this.actions.motion) return;
@@ -275,7 +353,7 @@ export class Toolbar {
   }
 
   /**
-   * Desktop shortcuts: 1–9 pick a material, E toggles the eraser, [ and ] change the
+   * Desktop shortcuts: / searches, 1–9 pick a material, E toggles the eraser, [ and ] change the
    * brush, Space shakes, ← and → turn the globe, ↑ stands it upright.
    */
   private readonly onKey = (e: KeyboardEvent): void => {
@@ -291,6 +369,10 @@ export class Toolbar {
     } else if (e.key === 'ArrowUp') {
       e.preventDefault();
       this.actions.upright();
+    } else if (e.key === '/') {
+      e.preventDefault(); // don't type the slash into the box
+      this.search.focus();
+      this.search.select();
     } else if (e.key >= '1' && e.key <= '9') {
       const slot = this.slots.filter((s) => s.kind === 'material')[Number(e.key) - 1];
       if (slot?.kind === 'material') this.select(slot.material);
