@@ -41,6 +41,87 @@ export function integerScale(
   );
 }
 
+/** Where the wooden base sits, in art pixels (scaled from a 256 design). */
+export interface BaseGeometry {
+  /** Top of the collar that cups the ball, and the bottom of the feet. */
+  readonly top: number;
+  readonly bottom: number;
+  /** Half the width of the plinth, its widest part. */
+  readonly half: number;
+}
+
+export function baseGeometry(l: GlobeLayout): BaseGeometry {
+  const s = l.width / 256;
+  return {
+    top: Math.round(l.cy + 0.87 * l.radius),
+    bottom: l.height - Math.round(5 * s),
+    half: Math.round(98 * s),
+  };
+}
+
+/** The wooden base's parts, in art pixels: a collar that cups the ball, a plinth, two feet. */
+interface WoodShape {
+  collarTop: number;
+  collarBottom: number;
+  collarHalfTop: number;
+  collarHalfBottom: number;
+  plinthTop: number;
+  plinthBottom: number;
+  plinthHalf: number;
+  footBottom: number;
+  /** The feet span this far from the middle, on both sides. */
+  footInner: number;
+  footOuter: number;
+}
+
+function woodShape(l: GlobeLayout): WoodShape {
+  const s = l.width / 256;
+  const base = baseGeometry(l);
+  const collarBottom = Math.round(l.cy + l.radius + 6 * s);
+  return {
+    collarTop: base.top,
+    collarBottom,
+    collarHalfTop: 62 * s,
+    collarHalfBottom: 84 * s,
+    plinthTop: collarBottom,
+    plinthBottom: l.height - Math.round(8 * s),
+    plinthHalf: base.half,
+    footBottom: base.bottom,
+    footInner: base.half - 22 * s,
+    footOuter: base.half - 6 * s,
+  };
+}
+
+/** Half the collar's width on row y (it widens downwards). */
+function collarHalf(w: WoodShape, y: number): number {
+  const t = (y - w.collarTop) / (w.collarBottom - w.collarTop);
+  return Math.round(w.collarHalfTop + (w.collarHalfBottom - w.collarHalfTop) * t);
+}
+
+/**
+ * True if the upright art-pixel position (x, y) is on the wood of the base, or
+ * within `margin` art pixels of it, but never on the glass rim (which sits inside
+ * the collar's cup and stays the glass).
+ */
+export function onWood(l: GlobeLayout, x: number, y: number, margin: number): boolean {
+  const dx = Math.abs(x - l.cx);
+  if (Math.hypot(x - l.cx, y - l.cy) < l.radius + 4) return false; // the glass and its rim
+  const w = woodShape(l);
+  if (y >= w.collarTop - margin && y < w.collarBottom) {
+    const row = Math.max(w.collarTop, Math.floor(y));
+    if (dx < collarHalf(w, row) + margin) return true;
+  }
+  if (y >= w.plinthTop - margin && y < w.plinthBottom + margin && dx < w.plinthHalf + margin) {
+    return true;
+  }
+  return (
+    y >= w.plinthBottom &&
+    y < w.footBottom + margin &&
+    dx > w.footInner - margin &&
+    dx < w.footOuter + margin
+  );
+}
+
 /** Cheap integer hash for repeatable wood grain. */
 function hash(x: number, y: number): number {
   let h = (x * 374761393 + y * 668265263) | 0;
@@ -90,14 +171,8 @@ export function drawFront(l: GlobeLayout): ImageData {
   };
 
   // Base geometry (scaled from a 256 design).
-  const collarTop = Math.round(l.cy + 0.87 * R);
-  const collarBottom = Math.round(l.cy + R + 6 * s);
-  const collarHalfTop = 62 * s;
-  const collarHalfBottom = 84 * s;
-  const plinthTop = collarBottom;
-  const plinthBottom = l.height - Math.round(8 * s);
-  const plinthHalf = Math.round(98 * s);
-  const footBottom = l.height - Math.round(5 * s);
+  const wood = woodShape(l);
+  const { collarTop, collarBottom, plinthTop, plinthBottom, plinthHalf, footBottom } = wood;
 
   for (let y = 0; y < l.height; y++) {
     const dy = y + 0.5 - l.cy;
@@ -127,8 +202,7 @@ export function drawFront(l: GlobeLayout): ImageData {
       // Wooden base: a collar that cups the ball, then a wider plinth.
       // The collar sits just outside the rim, so the whole glass edge stays visible.
       if (y >= collarTop && y < collarBottom && d >= R + 4) {
-        const t = (y - collarTop) / (collarBottom - collarTop);
-        const half = Math.round(collarHalfTop + (collarHalfBottom - collarHalfTop) * t);
+        const half = collarHalf(wood, y);
         const ax = Math.abs(dx);
         if (ax < half) {
           if (ax >= half - 1) px[i] = c.woodOutline;
@@ -147,7 +221,7 @@ export function drawFront(l: GlobeLayout): ImageData {
         }
       } else if (y >= plinthBottom && y < footBottom) {
         const ax = Math.abs(dx);
-        if (ax < plinthHalf - 6 * s && ax > plinthHalf - 22 * s) px[i] = c.woodOutline;
+        if (ax < wood.footOuter && ax > wood.footInner) px[i] = c.woodOutline;
       }
     }
   }

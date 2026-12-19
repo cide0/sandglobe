@@ -1,54 +1,100 @@
 import { swapCells, type Grid } from '../grid';
-import { DENSITY, EMPTY, FLUID } from '../materials';
-import { GRAVITY, MAX_FALL, SINK_CHANCE } from '../motion';
+import { DENSITY, EMPTY, FAMILY, FAMILY_LIQUID, FAMILY_POWDER, FLUID } from '../materials';
+import { MAX_SPEED, SINK_CHANCE, type Down, type Gravity } from '../motion';
 import type { Rng } from '../../util/rng';
+import { canEnter, fly } from './fly';
 
-/** fall() result: the cell could not fall at all (it rests on something solid or as heavy). */
+export { canEnter };
+
+/** move() result: the cell could not fall (it rests on something solid or as heavy). */
 export const FALL_BLOCKED = -1;
-/** fall() result: the cell is sinking through a lighter fluid but held back this tick. */
+/** move() result: the cell did not move but needs nothing more this tick. */
 export const FALL_HELD = -2;
 
 /**
- * Moves cell i (of material t) down. Through empty space it speeds up and travels
- * up to its whole speed in one tick, stopping above the first cell in the way;
- * through a lighter fluid it sinks one step at a time by swapping places.
+ * The shared first half of every movable cell's update. A cell moving at a cell or
+ * more per tick flies along its velocity (see fly.ts). A slower cell steps one cell
+ * "down" if it can, picking up speed, or sinks through a lighter fluid; otherwise it
+ * comes to rest and its own behaviour (slide, spread) takes over.
  * Returns the cell's new index, FALL_HELD or FALL_BLOCKED.
  */
-export function fall(g: Grid, rng: Rng, i: number, t: number): number {
+export function move(g: Grid, rng: Rng, m: Gravity, d: Down, i: number, t: number): number {
   const type = g.type;
+  const vx = g.vx;
   const vy = g.vy;
-  const size = g.size;
-  const below = i + size;
+  const below = i + d.down;
   const tb = type[below];
-
-  if (tb === EMPTY) {
-    let v = vy[i] + GRAVITY;
-    if (v > MAX_FALL) v = MAX_FALL;
-    vy[i] = v;
-    const steps = v < 1 ? 1 : v | 0;
-    let dest = below;
-    for (let k = 1; k < steps; k++) {
-      const next = dest + size;
-      if (type[next] !== EMPTY) break;
-      dest = next;
+  const v0x = vx[i];
+  const v0y = vy[i];
+  // The shake push acts on every cell, resting or not; but a cell resting on
+  // something it cannot sink into is held there (powder grips, liquid hangs together),
+  // and feels only the push past its hold.
+  let px = m.px;
+  let py = m.py;
+  if (
+    d.dir >= 0 &&
+    v0x * v0x + v0y * v0y < 1 &&
+    tb !== EMPTY &&
+    !(FLUID[tb] === 1 && DENSITY[tb] < DENSITY[t])
+  ) {
+    const family = FAMILY[t];
+    if (family === FAMILY_POWDER) {
+      px = m.rpx;
+      py = m.rpy;
+    } else if (family === FAMILY_LIQUID) {
+      px = m.lpx;
+      py = m.lpy;
     }
-    swapCells(g, i, dest);
-    return dest;
+  }
+  let ux = v0x + px;
+  let uy = v0y + py;
+
+  if (ux * ux + uy * uy >= 1) {
+    ux += m.gx;
+    uy += m.gy;
+    const speed2 = ux * ux + uy * uy;
+    if (speed2 > MAX_SPEED * MAX_SPEED) {
+      const k = MAX_SPEED / Math.sqrt(speed2);
+      ux *= k;
+      uy *= k;
+    }
+    vx[i] = ux;
+    vy[i] = uy;
+    const flown = fly(g, rng, m, i, t);
+    if (flown >= 0) return flown;
+    // Boxed in (inside a pile or a pool being pushed): fall back to sliding and
+    // spreading, so a shaken pool still runs up the glass.
+    return d.dir >= 0 && !canEnter(type, t, below) ? FALL_BLOCKED : FALL_HELD;
   }
 
-  if (FLUID[tb] === 1 && DENSITY[tb] < DENSITY[t]) {
-    vy[i] = 0; // the fluid's drag stops a fast fall
-    if (!rng.chance(SINK_CHANCE)) return FALL_HELD;
+  if (d.dir < 0) {
+    // Weightless: drift, gathering whatever force there is.
+    vx[i] = ux + m.gx;
+    vy[i] = uy + m.gy;
+    return FALL_HELD;
+  }
+
+  if (tb === EMPTY) {
+    vx[i] = ux + m.gx;
+    vy[i] = uy + m.gy;
     swapCells(g, i, below);
     return below;
   }
 
-  vy[i] = 0;
+  // Resting: gravity is held up by what is below. While the ball shakes, the push
+  // still builds up speed until the cell flies and the collision sorts it out.
+  vx[i] = ux;
+  vy[i] = uy;
+  if (px === 0 && py === 0) {
+    vx[i] = 0;
+    vy[i] = 0;
+  }
+  if (FLUID[tb] === 1 && DENSITY[tb] < DENSITY[t]) {
+    vx[i] = 0; // the fluid's drag
+    vy[i] = 0;
+    if (!rng.chance(SINK_CHANCE)) return FALL_HELD;
+    swapCells(g, i, below);
+    return below;
+  }
   return FALL_BLOCKED;
-}
-
-/** True if a cell of material t may move into cell j: it is empty, or a lighter fluid. */
-export function canEnter(type: Uint8Array, t: number, j: number): boolean {
-  const tj = type[j];
-  return tj === EMPTY || (FLUID[tj] === 1 && DENSITY[tj] < DENSITY[t]);
 }

@@ -20,7 +20,11 @@ export interface Material {
   readonly viscosity: number;
   /** Liquids: how many cells it may spread sideways in one tick. */
   readonly dispersion: number;
-  /** 3 to 4 close shades (hex); a cell's shade picks one. Empty and wall are drawn by the renderer. */
+  /**
+   * 3 to 4 close shades (hex); a cell's shade picks one. Empty and wall are drawn by
+   * the renderer. Liquids are shaded by depth instead, so they read as one body:
+   * their 4 shades are the surface, just below it, the body and the depths.
+   */
   readonly palette: readonly string[];
 }
 
@@ -50,7 +54,7 @@ export const MATERIALS: readonly Material[] = [
     family: 'liquid',
     density: 100,
     dispersion: 5,
-    palette: ['#2f6fd0', '#3a7ddc', '#2a63bd', '#3f83de'],
+    palette: ['#7cb8f0', '#4b91e4', '#3577d6', '#2a62bb'],
   },
 ];
 

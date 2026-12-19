@@ -86,6 +86,31 @@ export function clearIcon(): SVGSVGElement {
   );
 }
 
+export function resetIcon(): SVGSVGElement {
+  // A globe turned back upright: a curved arrow round an upright ball on its base.
+  return pixelIcon(
+    [
+      '................',
+      '....aaaaa.......',
+      '..aa.....aa.....',
+      '.a.........a.a..',
+      '.a..........aa..',
+      'a.....oooo..aaa.',
+      'a....o....o.....',
+      'a...o.h....o....',
+      '....o.h....o....',
+      '....o......o....',
+      '....o..ww..o....',
+      '.....owwwwo.....',
+      '......oooo......',
+      '.....bbbbbb.....',
+      '....bbbbbbbb....',
+      '................',
+    ],
+    { a: '#f4d27a', o: '#7fb2d6', h: '#f4fbff', w: '#3a7ddc', b: '#8a5a2b' },
+  );
+}
+
 /** A dot whose size shows the brush radius (index 0 to 3). */
 export function brushIcon(index: number): SVGSVGElement {
   const r = [0.9, 2.6, 4.4, 6.6][index];
@@ -121,4 +146,29 @@ export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement 
     }
   }
   return c;
+}
+
+export function motionIcon(): SVGSVGElement {
+  // A phone with shake marks either side.
+  return pixelIcon(
+    [
+      '................',
+      '.....oooooo.....',
+      '.....o....o.....',
+      '..m..o.ss.o..m..',
+      '.m...o....o...m.',
+      '.m...o....o...m.',
+      '..m..o....o..m..',
+      '.....o....o.....',
+      '..m..o....o..m..',
+      '.m...o....o...m.',
+      '.m...o....o...m.',
+      '..m..o....o..m..',
+      '.....o.ll.o.....',
+      '.....oooooo.....',
+      '................',
+      '................',
+    ],
+    { o: '#7fb2d6', s: '#4a6a8a', l: '#d7eefb', m: '#d7eefb' },
+  );
 }

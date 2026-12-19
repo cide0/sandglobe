@@ -1,4 +1,5 @@
 import type { Grid } from '../sim/grid';
+import type { Gravity } from '../sim/motion';
 import { EMPTY, WALL } from '../sim/materials';
 
 /** Small fps / tick-time / cell-count overlay, shown with ?debug in the URL. */
@@ -13,6 +14,7 @@ export class DebugOverlay {
   constructor(
     parent: HTMLElement,
     private readonly grid: Grid,
+    private readonly gravity: Gravity,
     private readonly scale: () => number,
   ) {
     this.el = document.createElement('pre');
@@ -40,12 +42,19 @@ export class DebugOverlay {
       `tick   ${tick.toFixed(2)} ms\n` +
       `render ${render.toFixed(2)} ms\n` +
       `cells  ${this.countCells()} / ${this.grid.liveCount}\n` +
-      `grid   ${this.grid.size}  x${this.scale()}`;
+      `grid   ${this.grid.size}  x${this.scale()}\n` +
+      `grav   ${this.gravityText()}`;
     this.frames = 0;
     this.ticks = 0;
     this.tickTime = 0;
     this.renderTime = 0;
     this.last = now;
+  }
+
+  private gravityText(): string {
+    const { gx, gy, dir } = this.gravity;
+    const arrow = dir < 0 ? '·' : '↓↙←↖↑↗→↘'[dir];
+    return `${arrow} ${Math.hypot(gx, gy).toFixed(2)}`;
   }
 
   private countCells(): number {

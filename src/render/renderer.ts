@@ -1,55 +1,115 @@
 import type { Grid } from '../sim/grid';
-import { EMPTY, MATERIALS, WALL } from '../sim/materials';
+import { EMPTY, FAMILY, FAMILY_LIQUID, MATERIALS, WALL } from '../sim/materials';
 import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
 
 const SHADES = 4;
-
-function makeCanvas(w: number, h: number): HTMLCanvasElement {
-  const c = document.createElement('canvas');
-  c.width = w;
-  c.height = h;
-  return c;
-}
+/** Liquid shades by depth (see Material.palette): the surface, just below, body, depths. */
+const SURFACE = 0;
+const BELOW = 1;
+const BODY = 2;
+const DEPTHS = 3;
+/** Depth (cells) where a liquid starts to darken, and where it is fully dark. */
+const DARK_FROM = 14;
+const DARK_AT = 26;
+/** Ripple sheen just under a liquid's surface: on rows down to this depth, every RIPPLE_GAP. */
+const RIPPLE_DEPTH = 9;
+const RIPPLE_GAP = 2;
+/** The sheen is dashes RIPPLE_DASH long every RIPPLE_SPAN cells, drifting a cell every RIPPLE_TICKS. */
+const RIPPLE_SPAN = 23;
+const RIPPLE_DASH = 4;
+const RIPPLE_TICKS = 6;
 
 /**
- * Draws the grid one pixel per cell into an ImageData, composites it between the
- * backdrop and the glass layer, and scales the frame to the screen by a whole number.
+ * Draws the globe into a square canvas around the ball's centre, in art pixels: the
+ * contents one pixel per cell, upright (the sim stays upright on screen whichever
+ * way the globe is turned), between the base's shadow and the glass and wooden base.
+ * Glass, base and shadow are turned by the globe's rotation with nearest-neighbour
+ * sampling, so a turned globe is still made of whole, square art pixels. CSS scales
+ * the canvas up by a whole number of device pixels per art pixel.
+ *
+ * The canvas is big enough for the base to swing all the way round; its size on
+ * screen is chosen from the upright globe, so turning it never shrinks it. Pixels
+ * the globe does not cover are transparent.
  */
 export class Renderer {
   readonly layout: GlobeLayout;
+  /** Side of the square output canvas, in art pixels (even, so the turn centre is a pixel corner). */
+  readonly side: number;
   private readonly ctx: CanvasRenderingContext2D;
-  private readonly simCanvas: HTMLCanvasElement;
-  private readonly simCtx: CanvasRenderingContext2D;
-  private readonly simImage: ImageData;
-  private readonly simPixels: Uint32Array;
-  private readonly back: HTMLCanvasElement;
-  private readonly front: HTMLCanvasElement;
+  private readonly image: ImageData;
+  private readonly out: Uint32Array;
+  /** Shadow under the base (0 elsewhere), and glass and base (0 where see-through), upright. */
+  private readonly back: Uint32Array;
+  private readonly front: Uint32Array;
+  /** The same turned into the canvas, redrawn only when the rotation changes. */
+  private readonly turnedBack: Uint32Array;
+  private readonly turnedFront: Uint32Array;
+  /** The rim upright in the canvas: fills any pixel the turned rim leaves open round the contents. */
+  private readonly uprightFront: Uint32Array;
+  private turnedAt = NaN;
+  /** Where the grid's top-left corner sits in the canvas. */
+  private readonly gridLeft: number;
   /** Empty-cell colour per cell (a dithered vignette towards the glass). */
   private readonly emptyColors: Uint32Array;
   /** Material colours, SHADES per material. */
   private readonly materialColors: Uint32Array;
+  /** How deep in liquid each grid column is at the row being drawn (0 = its surface). */
+  private readonly depth: Uint16Array;
+
+  private scale = 1;
+  private dpr = 1;
+  /** The shake offset, in device pixels. */
+  private offsetX = 0;
+  private offsetY = 0;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly grid: Grid,
   ) {
     const size = grid.size;
-    this.layout = globeLayout(size);
-    canvas.width = this.layout.width;
-    canvas.height = this.layout.height;
-    this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.ctx.imageSmoothingEnabled = false;
+    const l = globeLayout(size);
+    this.layout = l;
+    const n = l.width * l.height;
 
-    this.simCanvas = makeCanvas(size, size);
-    this.simCtx = this.simCanvas.getContext('2d')!;
-    this.simImage = this.simCtx.createImageData(size, size);
-    this.simPixels = new Uint32Array(this.simImage.data.buffer);
+    this.back = new Uint32Array(drawBack(l).data.buffer);
+    const bg = packHex(COLORS.background);
+    for (let i = 0; i < n; i++) if (this.back[i] === bg) this.back[i] = 0;
+    this.front = new Uint32Array(drawFront(l).data.buffer);
 
-    this.back = makeCanvas(this.layout.width, this.layout.height);
-    this.back.getContext('2d')!.putImageData(drawBack(this.layout), 0, 0);
-    this.front = makeCanvas(this.layout.width, this.layout.height);
-    this.front.getContext('2d')!.putImageData(drawFront(this.layout), 0, 0);
+    // The farthest drawn pixel from the turn centre sets the canvas size.
+    let reach = l.radius + 4;
+    for (let y = 0; y < l.height; y++) {
+      for (let x = 0; x < l.width; x++) {
+        const i = y * l.width + x;
+        if (this.back[i] === 0 && this.front[i] === 0) continue;
+        const dx = Math.max(Math.abs(x - l.cx), Math.abs(x + 1 - l.cx));
+        const dy = Math.max(Math.abs(y - l.cy), Math.abs(y + 1 - l.cy));
+        reach = Math.max(reach, Math.hypot(dx, dy));
+      }
+    }
+    this.side = 2 * Math.ceil(reach + 1);
+
+    canvas.width = this.side;
+    canvas.height = this.side;
+    this.ctx = canvas.getContext('2d')!;
+    this.image = this.ctx.createImageData(this.side, this.side);
+    this.out = new Uint32Array(this.image.data.buffer);
+    const area = this.side * this.side;
+    this.turnedBack = new Uint32Array(area);
+    this.turnedFront = new Uint32Array(area);
+    this.uprightFront = new Uint32Array(area);
+    this.turn(this.uprightFront, this.front, 0);
+    // Only the rim: the base must not show through when the globe is turned.
+    const rim = l.radius + 4;
+    for (let y = 0, o = 0; y < this.side; y++) {
+      for (let x = 0; x < this.side; x++, o++) {
+        const dx = x + 0.5 - this.side / 2;
+        const dy = y + 0.5 - this.side / 2;
+        if (dx * dx + dy * dy >= rim * rim) this.uprightFront[o] = 0;
+      }
+    }
+    this.gridLeft = this.side / 2 - l.cx;
 
     this.emptyColors = new Uint32Array(size * size);
     const center = packHex(COLORS.emptyCenter);
@@ -62,6 +122,7 @@ export class Renderer {
       }
     }
 
+    this.depth = new Uint16Array(size);
     this.materialColors = new Uint32Array(MATERIALS.length * SHADES);
     for (const m of MATERIALS) {
       for (let s = 0; s < SHADES; s++) {
@@ -70,42 +131,170 @@ export class Renderer {
     }
   }
 
-  render(): void {
-    const { type, shade } = this.grid;
-    const px = this.simPixels;
+  /**
+   * Draws the globe turned by `rotation` radians (clockwise on screen) at sim tick
+   * `tick`. Grains show their own shade, so you see them tumble; a liquid is shaded
+   * by how deep each cell lies under its surface, with a slow ripple sheen, so it
+   * reads as one body whose surface moves rather than as loose pixels.
+   */
+  render(rotation: number, tick = 0): void {
+    if (rotation !== this.turnedAt) {
+      this.turn(this.turnedBack, this.back, rotation);
+      this.turn(this.turnedFront, this.front, rotation);
+      this.turnedAt = rotation;
+    }
+    const { type, shade, size } = this.grid;
+    const out = this.out;
+    const tb = this.turnedBack;
+    const tf = this.turnedFront;
+    const uf = this.uprightFront;
     const empty = this.emptyColors;
     const colors = this.materialColors;
-    for (let i = 0; i < px.length; i++) {
-      const t = type[i];
-      if (t === WALL) px[i] = 0;
-      else if (t === EMPTY) px[i] = empty[i];
-      else px[i] = colors[t * SHADES + (shade[i] & (SHADES - 1))];
+    const side = this.side;
+    const left = this.gridLeft;
+    const depth = this.depth;
+    const drift = ((tick / RIPPLE_TICKS) | 0) % RIPPLE_SPAN;
+
+    for (let oy = 0, o = 0; oy < side; oy++) {
+      const gy = oy - left;
+      const inRows = gy >= 0 && gy < size;
+      for (let ox = 0; ox < side; ox++, o++) {
+        const gx = ox - left;
+        const inGrid = inRows && gx >= 0 && gx < size;
+        let t = EMPTY;
+        let i = 0;
+        let d = 0;
+        if (inGrid) {
+          i = gy * size + gx;
+          t = type[i];
+          // Depth under the surface: 0 under air, counting on down through the liquid.
+          if (FAMILY[t] === FAMILY_LIQUID) {
+            const above = gy > 0 ? type[i - size] : EMPTY;
+            d = above === t ? depth[gx] + 1 : above === EMPTY ? 0 : BELOW;
+          }
+          depth[gx] = d;
+        }
+        const f = tf[o];
+        if (f !== 0) {
+          out[o] = f;
+          continue;
+        }
+        if (inGrid) {
+          if (t === EMPTY) {
+            out[o] = empty[i];
+            continue;
+          }
+          if (FAMILY[t] === FAMILY_LIQUID) {
+            let s = BODY;
+            if (d === 0) s = SURFACE;
+            else if (d === 1) s = BELOW;
+            else if (d <= RIPPLE_DEPTH) {
+              // Dashes of sheen, each row drifting the other way to the one above.
+              const along = (d & 2) === 0 ? gx + drift + d * 7 : gx - drift + d * 7 + RIPPLE_SPAN;
+              if (d % RIPPLE_GAP === 0 && along % RIPPLE_SPAN < RIPPLE_DASH) s = BELOW;
+            } else if (d >= DARK_AT || (d >= DARK_FROM && ((gx + gy) & 1) === 0)) s = DEPTHS;
+            out[o] = colors[t * SHADES + s];
+            continue;
+          }
+          if (t !== WALL) {
+            out[o] = colors[t * SHADES + (shade[i] & (SHADES - 1))];
+            continue;
+          }
+        }
+        const u = uf[o];
+        out[o] = u !== 0 ? u : tb[o];
+      }
     }
-    this.simCtx.putImageData(this.simImage, 0, 0);
-    const ctx = this.ctx;
-    ctx.drawImage(this.back, 0, 0);
-    ctx.drawImage(this.simCanvas, 0, 0);
-    ctx.drawImage(this.front, 0, 0);
+    this.ctx.putImageData(this.image, 0, 0);
   }
 
   /**
-   * Sizes the canvas to the largest whole number of device pixels per art pixel
-   * that fits the available CSS box, so pixels stay perfectly square.
+   * Turns an upright layer (layout.width × layout.height) by `rotation` about the
+   * ball's centre into a canvas-sized layer: each canvas pixel takes the upright
+   * pixel under its centre, turned back.
    */
-  fit(availWidth: number, availHeight: number, dpr: number): number {
-    const { width, height } = this.layout;
-    const scale = integerScale(width, height, availWidth, availHeight, dpr);
-    const style = this.canvas.style;
-    style.width = `${(width * scale) / dpr}px`;
-    style.height = `${(height * scale) / dpr}px`;
+  private turn(dest: Uint32Array, src: Uint32Array, rotation: number): void {
+    const { width: w, height: h, cx, cy } = this.layout;
+    const side = this.side;
+    const half = side / 2;
+    const c = Math.cos(rotation);
+    const s = Math.sin(rotation);
+    let o = 0;
+    for (let oy = 0; oy < side; oy++) {
+      const dy = oy + 0.5 - half;
+      const dx0 = 0.5 - half;
+      let fx = cx + c * dx0 + s * dy;
+      let fy = cy - s * dx0 + c * dy;
+      for (let ox = 0; ox < side; ox++, o++) {
+        dest[o] = fx >= 0 && fy >= 0 && fx < w && fy < h ? src[(fy | 0) * w + (fx | 0)] : 0;
+        fx += c;
+        fy -= s;
+      }
+    }
+  }
 
-    // Centring can leave the canvas on a fraction of a device pixel (e.g. left = 542.5),
-    // which makes art pixels uneven or soft. Nudge it onto the device-pixel grid.
-    style.transform = '';
-    const r = this.canvas.getBoundingClientRect();
-    const nudgeX = (Math.round(r.left * dpr) - r.left * dpr) / dpr;
-    const nudgeY = (Math.round(r.top * dpr) - r.top * dpr) / dpr;
-    if (nudgeX !== 0 || nudgeY !== 0) style.transform = `translate(${nudgeX}px, ${nudgeY}px)`;
+  /**
+   * Sizes and places the canvas: the largest whole number of device pixels per art
+   * pixel at which the upright globe fits the stage, centred in it, with the canvas's
+   * corner on a whole device pixel so art pixels stay perfectly square.
+   */
+  fit(stage: DOMRect, dpr: number): number {
+    const { width, height, cx, cy } = this.layout;
+    const scale = integerScale(width, height, stage.width, stage.height, dpr);
+    this.scale = scale;
+    this.dpr = dpr;
+    const px = scale / dpr; // CSS pixels per art pixel
+    const half = this.side / 2;
+    const snap = (v: number): number => Math.round(v * dpr) / dpr;
+    const left = snap(stage.left + (stage.width - width * px) / 2 + (cx - half) * px);
+    const top = snap(stage.top + (stage.height - height * px) / 2 + (cy - half) * px);
+    const style = this.canvas.style;
+    style.width = `${this.side * px}px`;
+    style.height = `${this.side * px}px`;
+    style.left = `${left - stage.left}px`;
+    style.top = `${top - stage.top}px`;
+    this.applyOffset();
     return scale;
+  }
+
+  /**
+   * Moves the drawn globe by an offset in art pixels (it follows a shake), snapped to
+   * whole device pixels: art pixels stay square and sharp, and at 3 device pixels per
+   * art pixel the glass glides in steps three times finer than the art.
+   */
+  setOffset(artX: number, artY: number): void {
+    const x = Math.round(artX * this.scale);
+    const y = Math.round(artY * this.scale);
+    if (x === this.offsetX && y === this.offsetY) return;
+    this.offsetX = x;
+    this.offsetY = y;
+    this.applyOffset();
+  }
+
+  /** Applies the offset, kept in device pixels. */
+  private applyOffset(): void {
+    const x = this.offsetX / this.dpr;
+    const y = this.offsetY / this.dpr;
+    this.canvas.style.transform = x !== 0 || y !== 0 ? `translate(${x}px, ${y}px)` : '';
+  }
+
+  /** The ball's centre on screen, in client pixels (it moves with a shake). */
+  centre(): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [r.left + r.width / 2, r.top + r.height / 2];
+  }
+
+  /**
+   * A client position in the upright globe's art pixels, through the globe as drawn:
+   * shifted by the shake and turned by `rotation`. With rotation 0 these are the
+   * grid's cells (the contents are never turned).
+   */
+  toGlobe(clientX: number, clientY: number, rotation = 0): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    const dx = ((clientX - r.left) / r.width - 0.5) * this.side;
+    const dy = ((clientY - r.top) / r.height - 0.5) * this.side;
+    const c = Math.cos(rotation);
+    const s = Math.sin(rotation);
+    return [this.layout.cx + c * dx + s * dy, this.layout.cy - s * dx + c * dy];
   }
 }

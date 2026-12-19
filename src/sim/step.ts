@@ -1,28 +1,54 @@
 import { createGrid, FLAG_UPDATED, type Grid } from './grid';
 import { FAMILY, FAMILY_LIQUID, FAMILY_POWDER, WALL } from './materials';
+import { createGravity, DIR_X, DIR_Y, setGravity, type Gravity } from './motion';
 import { updateLiquid } from './behaviours/liquid';
 import { updatePowder } from './behaviours/powder';
+import { createRings, type Rings } from './turn';
+import { createWaves, stepWaves, type Waves } from './waves';
 import { Rng } from '../util/rng';
 
 /** Everything the simulation needs between ticks. Pure data; no DOM. */
 export interface World {
   readonly grid: Grid;
   readonly rng: Rng;
+  /** Gravity and the shake push. Change them with setWorldGravity. */
+  readonly gravity: Gravity;
+  /** The ball's cells as rings, for turning the contents with the glass. */
+  readonly rings: Rings;
+  /** The flow of each liquid body between neighbouring columns (see waves.ts). */
+  readonly waves: Waves;
   tick: number;
-  /** Horizontal scan direction, alternated every tick to avoid a sideways bias. */
+  /** Horizontal scan direction, alternated every tick when gravity has no sideways part. */
   scanLeftToRight: boolean;
 }
 
 export function createWorld(size: number, seed: number): World {
-  return { grid: createGrid(size), rng: new Rng(seed), tick: 0, scanLeftToRight: true };
+  const grid = createGrid(size);
+  return {
+    grid,
+    rng: new Rng(seed),
+    gravity: createGravity(size),
+    rings: createRings(grid),
+    waves: createWaves(size),
+    tick: 0,
+    scanLeftToRight: true,
+  };
+}
+
+/** Sets gravity and the shake push for the next ticks, in cells per tick². */
+export function setWorldGravity(w: World, gx: number, gy: number, px = 0, py = 0): void {
+  setGravity(w.gravity, w.grid.size, gx, gy, px, py);
 }
 
 /**
  * One simulation tick. Order (filled in by later milestones): apply motion,
- * move cells, run reactions, diffuse heat, grow plants, update animals.
+ * move cells, let liquid bodies flow (waves), run reactions, diffuse heat, grow
+ * plants, update animals.
  *
- * Cells are scanned from the bottom up, so a falling column moves as one, and
- * every cell is updated at most once per tick (FLAG_UPDATED travels with it).
+ * Cells are scanned starting from the side gravity points to (bottom-up for normal
+ * gravity, left first when it points left), so a falling column moves as one; along
+ * an axis gravity does not touch, the direction alternates every tick to avoid a bias.
+ * Every cell is updated at most once per tick (FLAG_UPDATED travels with it).
  */
 export function step(w: World): void {
   w.tick++;
@@ -30,12 +56,22 @@ export function step(w: World): void {
 
   const g = w.grid;
   const rng = w.rng;
+  const m = w.gravity;
   const { type, flags, rowMin, rowMax, size } = g;
   const notUpdated = ~FLAG_UPDATED & 0xff;
   for (let i = 0; i < flags.length; i++) flags[i] &= notUpdated;
+  m.ditherX = rng.float();
+  m.ditherY = rng.float();
 
-  const ltr = w.scanLeftToRight;
-  for (let y = size - 1; y >= 0; y--) {
+  const gx = m.dir < 0 ? 0 : DIR_X[m.dir];
+  const gy = m.dir < 0 ? 0 : DIR_Y[m.dir];
+  const { near, far, farChance, powderNear, powderFar, powderFarChance } = m;
+  const ltr = gx < 0 || (gx === 0 && w.scanLeftToRight);
+  const bottomUp = gy > 0 || (gy === 0 && (w.tick & 2) === 0);
+  const yFirst = bottomUp ? size - 1 : 0;
+  const yStep = bottomUp ? -1 : 1;
+
+  for (let n = 0, y = yFirst; n < size; n++, y += yStep) {
     const x0 = rowMin[y];
     const x1 = rowMax[y];
     if (x0 > x1) continue;
@@ -43,14 +79,21 @@ export function step(w: World): void {
     const first = ltr ? x0 : x1;
     const dx = ltr ? 1 : -1;
     const count = x1 - x0 + 1;
-    for (let n = 0, x = first; n < count; n++, x += dx) {
+    for (let k = 0, x = first; k < count; k++, x += dx) {
       const i = rowStart + x;
       const t = type[i];
       if (t <= WALL || (flags[i] & FLAG_UPDATED) !== 0) continue; // empty, wall or already moved
       flags[i] |= FLAG_UPDATED;
       const family = FAMILY[t];
-      if (family === FAMILY_POWDER) updatePowder(g, rng, i, t);
-      else if (family === FAMILY_LIQUID) updateLiquid(g, rng, i, t);
+      if (family !== FAMILY_POWDER && family !== FAMILY_LIQUID) continue;
+      if (family === FAMILY_POWDER) {
+        const d = powderFarChance > 0 && rng.float() < powderFarChance ? powderFar : powderNear;
+        updatePowder(g, rng, m, d, i, t);
+      } else {
+        const d = farChance > 0 && rng.float() < farChance ? far : near;
+        updateLiquid(g, rng, m, d, i, t);
+      }
     }
   }
+  stepWaves(g, w.waves, m, w.scanLeftToRight);
 }

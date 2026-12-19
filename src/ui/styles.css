@@ -32,19 +32,22 @@ body {
   display: flex;
   flex-direction: column;
   height: 100%;
+  /* The turned base may swing past the screen's edge: clip it, never scroll. */
+  overflow: hidden;
   padding: max(8px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right))
     max(8px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
 }
 
+/* The globe's canvas is placed by the renderer; it is bigger than the stage so the
+   base can swing round, and may overlap the toolbar, which stays on top. */
 #stage {
+  position: relative;
   flex: 1;
   min-height: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
 }
 
 #globe {
+  position: absolute;
   display: block;
   image-rendering: pixelated;
   touch-action: none;
@@ -67,6 +70,8 @@ body {
 
 /* Toolbar: a bottom bar on portrait phones, a side panel in landscape. */
 #toolbar {
+  position: relative;
+  z-index: 1;
   flex: none;
   display: flex;
   flex-direction: column;
@@ -207,5 +212,24 @@ body {
   .current {
     grid-column: 1 / -1;
     padding: 0;
+  }
+}
+
+/* Narrow phones: the tool row has no room left for the name; the swatch and the
+   labelled material button above it still show what is chosen. */
+@media (orientation: portrait) and (max-width: 380px) {
+  .current .name {
+    display: none;
+  }
+
+  /* Five buttons and the current material still fit in one row at 360 px. */
+  .tool-row {
+    gap: 6px;
+  }
+
+  .tool-row .tool {
+    min-width: 48px;
+    padding-left: 2px;
+    padding-right: 2px;
   }
 }

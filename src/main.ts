@@ -1,11 +1,15 @@
 import './ui/styles.css';
-import { PourInput } from './input/pointer';
+import { MotionInput } from './input/motion';
+import { PointerInput } from './input/pointer';
 import { Renderer } from './render/renderer';
+import { Ball } from './sim/ball';
 import { dissolveStep } from './sim/brush';
-import { createWorld, step } from './sim/step';
+import { createWorld, setWorldGravity, step } from './sim/step';
+import { turnContents } from './sim/turn';
 import { DebugOverlay } from './ui/debug';
 import { Toolbar } from './ui/toolbar';
 import { createToolState } from './ui/tools';
+import { Rng } from './util/rng';
 
 const GRID_SIZE = 256;
 const TICK_MS = 1000 / 60;
@@ -21,24 +25,51 @@ const canvas = document.getElementById('globe') as HTMLCanvasElement;
 const world = createWorld(GRID_SIZE, (Math.random() * 2 ** 32) >>> 0);
 const renderer = new Renderer(canvas, world.grid);
 const tools = createToolState();
-const pour = new PourInput(canvas, renderer.layout, tools);
+const ball = new Ball();
+/** Randomness for the Space-key shake; the sim keeps its own seeded generator. */
+const uiRng = new Rng((Math.random() * 2 ** 32) >>> 0);
+const pointer = new PointerInput(canvas, renderer, tools, ball);
 let clearTicksLeft = 0;
-new Toolbar(app, tools, () => {
-  if (clearTicksLeft === 0) clearTicksLeft = CLEAR_TICKS;
+const motion = MotionInput.available()
+  ? new MotionInput(ball, (tilt) => (ball.tiltTarget = tilt))
+  : null;
+new Toolbar(app, tools, {
+  clear: () => {
+    if (clearTicksLeft === 0) clearTicksLeft = CLEAR_TICKS;
+  },
+  shake: () => ball.shake(uiRng),
+  turn: (radians) => {
+    ball.rotationTarget += radians;
+    ball.releaseTurn();
+  },
+  upright: () => {
+    ball.rotationTarget = Math.round(ball.rotationTarget / (2 * Math.PI)) * 2 * Math.PI;
+  },
+  motion: motion
+    ? async (on) => {
+        if (!on) {
+          motion.disable();
+          ball.tiltTarget = 0;
+          return false;
+        }
+        return motion.enable();
+      }
+    : undefined,
 });
 
 let scale = 1;
 function fit(): void {
-  const rect = stage.getBoundingClientRect();
-  scale = renderer.fit(rect.width, rect.height, window.devicePixelRatio || 1);
+  scale = renderer.fit(stage.getBoundingClientRect(), window.devicePixelRatio || 1);
 }
 new ResizeObserver(fit).observe(stage);
 window.addEventListener('resize', fit);
 fit();
 
 const debug = new URLSearchParams(location.search).has('debug')
-  ? new DebugOverlay(document.body, world.grid, () => scale)
+  ? new DebugOverlay(document.body, world.grid, world.gravity, () => scale)
   : null;
+// With ?debug, the world and the ball are reachable from the console for testing.
+if (debug) Object.assign(window, { sandglobe: { world, ball } });
 
 let accumulator = 0;
 let lastTime = performance.now();
@@ -50,15 +81,20 @@ function frame(now: number): void {
   let ticks = 0;
   while (accumulator >= TICK_MS && ticks < MAX_TICKS_PER_FRAME) {
     const t0 = performance.now();
+    motion?.tick();
+    ball.tick();
+    setWorldGravity(world, ball.gravityX(), ball.gravityY(), ball.pushX(), ball.pushY());
+    turnContents(world.grid, world.rings, ball.turned);
     if (clearTicksLeft > 0) dissolveStep(world, 1 / clearTicksLeft--);
-    else pour.apply(world);
+    else pointer.apply(world);
     step(world);
     debug?.recordTick(performance.now() - t0);
     accumulator -= TICK_MS;
     ticks++;
   }
   const r0 = performance.now();
-  renderer.render();
+  renderer.setOffset(ball.offsetX(), ball.offsetY());
+  renderer.render(ball.rotation, world.tick);
   debug?.recordFrame(performance.now() - r0);
   frameId = requestAnimationFrame(frame);
 }
@@ -76,5 +112,5 @@ document.addEventListener('visibilitychange', () => {
   else start();
 });
 
-renderer.render();
+renderer.render(ball.rotation);
 start();

@@ -10,9 +10,13 @@ describe('sand', () => {
     const x = 128;
     fillRect(w, x, 10, x, 10, SAND);
     // About 250 cells to fall, accelerating to 5 cells per tick: well under 2 seconds.
+    // It may bounce a little off the glass, but comes to rest on the floor near where it fell.
     run(w, 90);
-    expect(g.type[idx(g, x, floorY(g, x))]).toBe(SAND);
     expect(count(g, SAND)).toBe(1);
+    const at = g.type.indexOf(SAND);
+    const ax = at % g.size;
+    expect(Math.abs(ax - x)).toBeLessThanOrEqual(24);
+    expect(at).toBe(idx(g, ax, floorY(g, ax)));
   });
 
   it('piles up into a heap instead of a one-cell tower', () => {

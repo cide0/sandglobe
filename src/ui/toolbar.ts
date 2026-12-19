@@ -1,5 +1,5 @@
 import { MATERIALS } from '../sim/materials';
-import { brushIcon, clearIcon, eraserIcon, materialSwatch } from './icons';
+import { brushIcon, clearIcon, eraserIcon, materialSwatch, motionIcon, resetIcon } from './icons';
 import { BRUSH_SIZES, PALETTE, type ToolState } from './tools';
 
 function label(name: string): string {
@@ -18,9 +18,26 @@ function button(className: string, text: string, ariaLabel = text): HTMLButtonEl
   return b;
 }
 
+/** What the toolbar asks of the rest of the app. */
+export interface ToolbarActions {
+  clear(): void;
+  /** Keyboard: a short shake. */
+  shake(): void;
+  /** Keyboard: turn the globe by this many radians (clockwise positive). */
+  turn(radians: number): void;
+  /** The Reset button and ↑: stand the globe upright again. */
+  upright(): void;
+  /** Turns phone motion on or off; resolves to whether it is now on. Absent where unsupported. */
+  motion?: (on: boolean) => Promise<boolean>;
+}
+
+/** One arrow-key press turns the globe by this much (15°). */
+const TURN_KEY_STEP = Math.PI / 12;
+
 /**
  * The toolbar: a row of material swatches, then a tool row with the current
- * material (large, with its name), brush size, eraser and Clear.
+ * material (large, with its name), brush size, eraser, Clear, Reset (stand the
+ * globe upright) and (on phones) the Motion switch. Shaking and turning are done on the globe itself.
  * It edits the shared ToolState; the pointer reads it.
  */
 export class Toolbar {
@@ -28,11 +45,12 @@ export class Toolbar {
   private readonly eraser: HTMLButtonElement;
   private readonly brush: HTMLButtonElement;
   private readonly current: HTMLElement;
+  private readonly motionButton: HTMLButtonElement | null = null;
 
   constructor(
     parent: HTMLElement,
     private readonly tools: ToolState,
-    onClear: () => void,
+    private readonly actions: ToolbarActions,
   ) {
     const bar = document.createElement('nav');
     bar.id = 'toolbar';
@@ -67,9 +85,22 @@ export class Toolbar {
 
     const clear = button('tool', 'Clear', 'Clear the globe');
     clear.prepend(clearIcon());
-    clear.addEventListener('click', onClear);
+    clear.addEventListener('click', () => actions.clear());
 
-    row.append(this.current, this.brush, this.eraser, clear);
+    const reset = button('tool', 'Reset', 'Turn the globe upright (↑)');
+    reset.prepend(resetIcon());
+    reset.addEventListener('click', () => actions.upright());
+
+    row.append(this.current, this.brush, this.eraser, clear, reset);
+    if (actions.motion) {
+      const motion = button('tool', 'Motion', 'Shake and tilt with the phone');
+      motion.prepend(motionIcon());
+      motion.setAttribute('aria-pressed', 'false');
+      motion.addEventListener('click', () => void this.toggleMotion());
+      this.motionButton = motion;
+      row.append(motion);
+    }
+
     bar.append(palette, row);
     parent.append(bar);
 
@@ -98,6 +129,13 @@ export class Toolbar {
     this.refresh();
   }
 
+  private async toggleMotion(): Promise<void> {
+    const button = this.motionButton;
+    if (!button || !this.actions.motion) return;
+    const on = await this.actions.motion(button.getAttribute('aria-pressed') !== 'true');
+    button.setAttribute('aria-pressed', String(on));
+  }
+
   private refresh(): void {
     const { material, erasing, brushIndex } = this.tools;
     this.swatches.forEach((b, n) =>
@@ -117,10 +155,22 @@ export class Toolbar {
     );
   }
 
-  /** Desktop shortcuts: 1–9 pick a material, E toggles the eraser, [ and ] change the brush. */
+  /**
+   * Desktop shortcuts: 1–9 pick a material, E toggles the eraser, [ and ] change the
+   * brush, Space shakes, ← and → turn the globe, ↑ stands it upright.
+   */
   private readonly onKey = (e: KeyboardEvent): void => {
     if (e.ctrlKey || e.metaKey || e.altKey) return;
-    if (e.key >= '1' && e.key <= '9') {
+    if (e.key === ' ') {
+      e.preventDefault(); // don't also press the focused button
+      if (!e.repeat) this.actions.shake();
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+      e.preventDefault();
+      this.actions.turn(e.key === 'ArrowLeft' ? -TURN_KEY_STEP : TURN_KEY_STEP);
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      this.actions.upright();
+    } else if (e.key >= '1' && e.key <= '9') {
       const id = PALETTE[Number(e.key) - 1];
       if (id !== undefined) this.select(id);
     } else if (e.key === 'e' || e.key === 'E') {
