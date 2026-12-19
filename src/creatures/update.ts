@@ -1,16 +1,19 @@
 import { placeCell } from '../sim/brush';
 import { reportCreated, type SimEvents } from '../sim/events';
-import { emptyCell, type Grid } from '../sim/grid';
+import { emptyCell, swapCells, type Grid } from '../sim/grid';
 import {
   ACID,
   ACORN,
   AETHER,
+  ASH,
   BERRIES,
   BERRY_SEED,
   CHICKEN_EGG,
+  CLAY,
   DIRT,
   DRY_GRASS,
   DUCK_EGG,
+  EMPTY,
   FAMILY,
   FAMILY_LIQUID,
   FAMILY_POWDER,
@@ -20,6 +23,7 @@ import {
   FLOWER,
   FLOWER_SEED,
   GRASS,
+  GRAVEL,
   GRASS_SEED,
   HONEY,
   ICE,
@@ -40,6 +44,7 @@ import {
   TURTLE_EGG,
   WALL,
   WATER,
+  DOG_EGG,
   WOOD,
 } from '../sim/materials';
 import type { Gravity } from '../sim/motion';
@@ -52,11 +57,13 @@ import {
   bodyW,
   CHICK,
   COLD_PROOF,
+  DOG,
   DUCK,
   EGG,
   FLOAT_DEPTH,
   FROG,
   PENGUIN,
+  HOP,
   PERCHES,
   SPEED,
   SQUIRREL,
@@ -90,6 +97,9 @@ import {
  * the grains, spinning in quarter turns and bouncing off the glass, lands, is dizzy
  * for 2 seconds and carries on. Shaking never hurts it; lava, fire, acid, molten
  * glass, sparks, great heat and (for all but penguins and fish) a long deep cold do.
+ *
+ * Walking, it steps up 1 or 2 cells, hops over walls up to its hop height, and only
+ * tips off slopes steeper than a sand pile.
  *
  * Eggs tumble like loose things, never break, and hatch HATCH_TICKS after they are
  * laid, whatever they lie in. Babies grow up after GROW_TICKS. Hens lay now and
@@ -125,9 +135,12 @@ const MAX_V = 6;
 const DIG_TICKS = 3;
 /** Ticks lying still before a tumble ends. */
 const SETTLE_TICKS = 20;
-/** Hotter than this (°C) where its body is, it dies; colder than COLD it slowly freezes. */
+/**
+ * Hotter than this (°C) where its body is, it dies; at COLD or colder it slowly
+ * freezes. A cold scene's -5 °C air is safe; buried in snow (-10 °C) is not.
+ */
 const HOT = 90;
-const COLD = -5;
+const COLD = -6;
 const CHILL_TICKS = 900;
 /** How far (cells) it sees danger coming, and how long it runs from it. */
 const FLEE_RANGE = 6;
@@ -149,6 +162,11 @@ const WARM_SAND = 30;
 /** A duck's dive for seaweed (ticks), and when in it it turns back up. */
 const DIVE_TICKS = 100;
 const DIVE_UP = 50;
+/** A wiener dog digs for this long (ticks), throwing a grain back every DIG_EVERY ticks. */
+const DIG_ACT = 72;
+const DIG_EVERY = 6;
+/** A slope steeper than this (cells down per cell across) tips an animal off. */
+const TIP_SLOPE = 1.5;
 /** How far either side a swimming duck spots seaweed below it (cells). */
 const SEAWEED_SIGHT = 6;
 /** How far an egg looks for the sea (turtle) or ice (penguin). */
@@ -167,6 +185,8 @@ const DEADLY = new Uint8Array(MATERIAL_COUNT);
 const SLOW = new Float32Array(MATERIAL_COUNT).fill(1);
 /** Little things a chick pecks up. */
 const PECKS = new Uint8Array(MATERIAL_COUNT);
+/** Soft ground a wiener dog digs in. */
+const DIGGABLE = new Uint8Array(MATERIAL_COUNT);
 for (let t = 0; t < MATERIAL_COUNT; t++) {
   const f = FAMILY[t];
   if (f === FAMILY_POWDER || f === FAMILY_SOLID || f === FAMILY_STATIC) BLOCKS[t] = 1;
@@ -181,6 +201,7 @@ SLOW[MUD] = 0.5;
 SLOW[SLIME] = 0.5;
 SLOW[HONEY] = 0.3;
 for (const t of [GRASS_SEED, FLOWER_SEED, BERRY_SEED, GRASS, DRY_GRASS]) PECKS[t] = 1;
+for (const t of [SAND, DIRT, MUD, SNOW, ASH, GRAVEL, CLAY]) DIGGABLE[t] = 1;
 
 // ---- pass state (set at the start of each pass; the pass never allocates) ----
 
@@ -416,6 +437,14 @@ function animal(k: number, sp: number): void {
     if (sp === SQUIRREL && woodAhead(k)) {
       c.state[k] = S_CLIMB;
       c.timer[k] = 120 + RNG.int(300);
+      return;
+    }
+    // A wall too high to step up: hop over it if it can (out of a pit, or out of
+    // the water onto a high bank), else turn round.
+    const h = c.ground[k] === 1 || sub > 0 ? hopHeight(k, sp, sub) : 0;
+    if (h > 0) {
+      c.vy[k] = -Math.sqrt(2 * GY * (h + 0.75));
+      c.ground[k] = 0;
     } else c.facing[k] = -c.facing[k] as -1 | 1;
   }
 }
@@ -450,7 +479,15 @@ function next(k: number, sp: number, swimming: boolean): void {
         return;
       }
     }
-    if (sp !== FROG) {
+    if (sp === DOG) {
+      if (c.ground[k] === 1 && !swimming && digSpot(k) >= 0) startAct(k, DIG_ACT);
+      else {
+        // Nothing soft to dig here: it trots off to look elsewhere.
+        c.state[k] = S_WALK;
+        c.timer[k] = 60 + RNG.int(120);
+      }
+      return;
+    } else if (sp !== FROG) {
       startAct(k, sp === CHICK ? 24 : 40);
       return;
     }
@@ -531,6 +568,10 @@ function act(k: number, sp: number, sub: number): boolean {
       c.vx[k] = 0;
       if (t === 20) forage(k);
       break;
+    case DOG:
+      c.vx[k] = 0;
+      if (t % DIG_EVERY === 0 && !dig(k)) c.timer[k] = 0; // nothing soft left: stop
+      break;
   }
   if (t === 0) rest(k);
   return true;
@@ -574,6 +615,55 @@ function forage(k: number): void {
     placeCell(G, below, ACORN, RNG.next());
     c.carry[k] = 0;
   }
+}
+
+/**
+ * The soft cell a wiener dog would dig next: the top of the ground under its front
+ * paws (the front half of its body), at most 2 rows below its feet; or -1.
+ */
+function digSpot(k: number): number {
+  const c = C;
+  const x = Math.round(c.x[k]);
+  const yb = Math.round(c.y[k]);
+  const f = c.facing[k];
+  const type = G.type;
+  for (let d = 1; d <= BW >> 1; d++) {
+    const xx = x + f * d;
+    if (xx < 0 || xx >= size) continue;
+    for (let y = yb + 1; y <= yb + 2 && y < size; y++) {
+      const i = y * size + xx;
+      const t = type[i];
+      if (t === EMPTY) continue;
+      if (DIGGABLE[t] === 1 && G.aux[i] === 0) return i;
+      break;
+    }
+  }
+  return -1;
+}
+
+/**
+ * A wiener dog digs: one grain from under its front paws is flung back over its
+ * tail (it keeps its material, heat and colour). Returns false if there was nothing
+ * to dig or nowhere to throw it.
+ */
+function dig(k: number): boolean {
+  const from = digSpot(k);
+  if (from < 0) return false;
+  const c = C;
+  const f = c.facing[k];
+  const tx = Math.round(c.x[k]) - f * ((BW >> 1) + 1);
+  const yb = Math.round(c.y[k]);
+  for (let y = yb - 1; y >= yb - BH; y--) {
+    if (tx < 0 || tx >= size || y < 0) return false;
+    const to = y * size + tx;
+    if (G.mask[to] === 0) return false;
+    if (G.type[to] !== EMPTY) continue;
+    swapCells(G, from, to);
+    G.vx[to] = -f * (0.8 + RNG.float() * 0.8);
+    G.vy[to] = -(1 + RNG.float() * 0.6);
+    return true;
+  }
+  return false;
 }
 
 /** A squirrel climbing a trunk: up while there is wood beside it, then over the top or back down. */
@@ -825,9 +915,11 @@ function standing(x: number, y: number): boolean {
 }
 
 /**
- * Nothing under the middle of its feet, only under one side: it tips off that edge
- * (half a cell a tick) and falls, so nothing rests on the steep curve of the glass
- * or teeters over a ledge.
+ * Held up only at one side, over a drop steeper than a sand pile: it tips off that
+ * edge (half a cell a tick) and falls, so nothing rests on the steep curve of the
+ * glass or teeters over a ledge. On a slope it can walk (the ground under its
+ * middle no further down than TIP_SLOPE cells per cell from where it is held) it
+ * stays put, and held at both sides it is bridging a gap.
  */
 function tipOff(k: number): void {
   const c = C;
@@ -835,22 +927,47 @@ function tipOff(k: number): void {
   const yy = Math.round(c.y[k]) + 1;
   if (yy >= size || x < 0 || x >= size) return;
   const type = G.type;
-  const mid = type[yy * size + x];
-  if (BLOCKS[mid] === 1 || (perch && PERCH[mid] === 1)) return;
+  if (holds(type[yy * size + x])) return;
   const x0 = x - (BW >> 1);
-  let leftHeld = 0;
-  let rightHeld = 0;
+  // The held column nearest the middle, on each side.
+  let left = 0;
+  let right = 0;
   for (let xx = x0; xx < x0 + BW; xx++) {
-    if (xx < 0 || xx >= size || xx === x) continue;
-    const t = type[yy * size + xx];
-    if (BLOCKS[t] === 1 || (perch && PERCH[t] === 1)) {
-      if (xx < x) leftHeld++;
-      else rightHeld++;
-    }
+    if (xx < 0 || xx >= size || xx === x || !holds(type[yy * size + xx])) continue;
+    if (xx < x) left = x - xx;
+    else if (right === 0) right = xx - x;
   }
-  if (leftHeld === rightHeld) return; // held on both sides (a gap under it), or not at all
-  const nx = c.x[k] + (leftHeld > rightHeld ? 0.5 : -0.5);
+  if ((left === 0) === (right === 0)) return; // held at both sides, or not at all
+  const reach = Math.ceil((left || right) * TIP_SLOPE);
+  for (let d = 1; d <= reach && yy + d < size; d++) {
+    if (holds(type[(yy + d) * size + x])) return; // a slope it can stand on
+  }
+  const nx = c.x[k] + (left > 0 ? 0.5 : -0.5);
   if (fits(nx, c.y[k])) c.x[k] = nx;
+}
+
+/** True if a cell holds up the current body (anything solid, and leaves for a percher). */
+function holds(t: number): boolean {
+  return BLOCKS[t] === 1 || (perch && PERCH[t] === 1);
+}
+
+/**
+ * How high (cells) it must hop to get over what stopped it, 3 to its hop height (more
+ * when it is swimming and its feet are under water), or 0 if it can't: too high,
+ * no room overhead, or the glass (which it never climbs more than a cell at a time).
+ */
+function hopHeight(k: number, sp: number, sub: number): number {
+  const c = C;
+  const x = c.x[k];
+  const y = c.y[k];
+  const nx = x + c.facing[k];
+  if (glassAt(nx, y)) return 0;
+  const most = HOP[sp] + (sub > 0 ? sub : 0);
+  for (let h = 1; h <= most; h++) {
+    if (!fits(x, y - h)) return 0; // something overhead
+    if (h >= 3 && fits(nx, y - h)) return h;
+  }
+  return 0;
 }
 
 /** A perching animal coming down onto leaves stops on them. */
@@ -937,6 +1054,9 @@ function unstick(k: number): void {
     const xx = Math.round(x);
     if ((TICK + k) % DIG_TICKS !== 0 || top < 0 || G.mask[top * size + xx] === 0) return;
     c.y[k] = y - 1;
+    // An animal tunnelling up through dirt is the first sign of wiener dogs.
+    if (c.stage[k] !== EGG && G.type[top * size + xx] === DIRT)
+      reportCreated(EV, DOG_EGG, centreCell(k));
   }
   c.vy[k] = 0;
 }

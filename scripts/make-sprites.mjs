@@ -2,13 +2,14 @@
 // one sheet per species (chick.png, duck.png, ...) and effects.png (ghost, sleep "z",
 // dizzy star). Run with `npm run sprites`. No dependencies beyond Node itself.
 //
-// Every frame is 8 x 8 art pixels, facing right; the game mirrors it to face left.
-// A species sheet is 5 frames wide and 3 rows high (40 x 24 px):
+// Every frame is 8 art pixels high and 8 wide (12 for the long wiener dog: a
+// species can set `width`), facing right; the game mirrors it to face left.
+// A species sheet is 5 frames wide and 3 rows high (40 x 24 px, or 60 x 24):
 //   row 0, the adult:  idle, walk 1, walk 2, act, sleep
 //   row 1, the baby:   idle, walk 1, walk 2, act, sleep
 //   row 2, the egg:    whole, cracked
-// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop.
-// The animal stands on the bottom row, its body centred on column 4 (see
+// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop, dig.
+// The animal stands on the bottom row, its body centred on the middle column (see
 // src/creatures/species.ts for each body's size, which the art matches).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { deflateSync } from 'node:zlib';
@@ -37,6 +38,10 @@ const COLORS = {
   s: '#8ac8ec', // fish light
   S: '#3a80c4', // fish
   m: '#2e6a8e', // mallard teal
+  h: '#b0562a', // wiener dog red-brown
+  j: '#6e3018', // wiener dog ears and paws
+  q: '#d88a52', // wiener dog belly and muzzle
+  v: '#8e4220', // wiener dog back
   // Egg colours, set per species below.
   E: '#f2e8d4',
   H: '#ffffff',
@@ -842,6 +847,143 @@ const SPECIES = {
       ],
     ],
   },
+  'wiener-dog': {
+    // Cream with red-brown patches, so it isn't mistaken for the squirrel's egg.
+    egg: { E: '#f0dcc0', H: '#ffffff', D: '#d4bc98' },
+    eggArt: [
+      [
+        '........',
+        '........',
+        '...EE...',
+        '..EHhE..',
+        '..hEEE..',
+        '..EEhD..',
+        '..EEDD..',
+        '...DD...',
+      ],
+      [
+        '........',
+        '........',
+        '...EE...',
+        '..EHhE..',
+        '..kEkE..',
+        '..EkhD..',
+        '..EEDD..',
+        '...DD...',
+      ],
+    ],
+    // 12 wide, so it can be properly long and low: a darker back, a pale belly,
+    // stubby legs at each end, a long muzzle with a black nose, a long floppy ear
+    // and a red collar; the tail goes up behind and wags in the second step.
+    width: 12,
+    adult: [
+      [
+        '............',
+        '............',
+        '........hh..',
+        'h......hhhe.',
+        '.vvvvvvjhqqk',
+        '.hhhhhhjrh..',
+        '.hqqqqqqhh..',
+        '.jj....jj...',
+      ],
+      [
+        '............',
+        '............',
+        '........hh..',
+        'h......hhhe.',
+        '.vvvvvvjhqqk',
+        '.hhhhhhjrh..',
+        '.hqqqqqqhh..',
+        'j.j...j.j...',
+      ],
+      [
+        '............',
+        '............',
+        'h.......hh..',
+        'h......hhhe.',
+        '.vvvvvvjhqqk',
+        '.hhhhhhjrh..',
+        '.hqqqqqqhh..',
+        '..jj...jj...',
+      ],
+      // Digging: rump and tail up, head down in the hole, front paws going.
+      [
+        '............',
+        '............',
+        '............',
+        'h...........',
+        '.vvvvvvh....',
+        '.hhhhhhhjhh.',
+        '.hqqqqqrjhhe',
+        '.jj....j.qqk',
+      ],
+      // Asleep, stretched flat, eyes shut.
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '............',
+        '........hh..',
+        'hvvvvvvjhhj.',
+        '.hqqqqqqrhqk',
+      ],
+    ],
+    // A puppy (8 x 4): shorter, with a bigger head for its size.
+    baby: [
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '..h....hhe..',
+        '...vvvvjhqk.',
+        '...qqqqjr...',
+        '...j...j....',
+      ],
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '..h....hhe..',
+        '...vvvvjhqk.',
+        '...qqqqjr...',
+        '..j.j.j.j...',
+      ],
+      [
+        '............',
+        '............',
+        '............',
+        '..h.........',
+        '..h....hhe..',
+        '...vvvvjhqk.',
+        '...qqqqjr...',
+        '....j...j...',
+      ],
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '..h.........',
+        '...vvvvhjhe.',
+        '...qqqqrjqk.',
+        '...j...j....',
+      ],
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '............',
+        '............',
+        '..vvvvjhhj..',
+        '...qqqqrhqk.',
+      ],
+    ],
+  },
 };
 
 const EFFECTS = [
@@ -858,26 +1000,32 @@ function hex(c) {
   return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
 }
 
-function check(art, name) {
-  if (art.length !== F || art.some((row) => row.length !== F))
-    throw new Error(`${name}: every frame is ${F} x ${F}`);
+function check(art, name, fw) {
+  if (art.length !== F || art.some((row) => row.length !== fw))
+    throw new Error(`${name}: every frame is ${fw} x ${F}`);
 }
 
-/** Draws frames (each 8 rows of 8 letters) into an RGBA sheet `cols` frames wide. */
-function sheet(rows, cols, colors, name) {
-  const w = cols * F;
+/** Widens an 8-wide frame to fw, keeping it centred. */
+function pad(art, fw) {
+  const side = '.'.repeat((fw - F) / 2);
+  return art.map((row) => (row.length < fw ? side + row + side : row));
+}
+
+/** Draws frames (each 8 rows of `fw` letters) into an RGBA sheet `cols` frames wide. */
+function sheet(rows, cols, colors, name, fw = F) {
+  const w = cols * fw;
   const h = rows.length * F;
   const buf = Buffer.alloc(w * h * 4);
   rows.forEach((frames, row) => {
     frames.forEach((art, col) => {
-      check(art, `${name} row ${row} frame ${col}`);
+      check(art, `${name} row ${row} frame ${col}`, fw);
       for (let y = 0; y < F; y++) {
-        for (let x = 0; x < F; x++) {
+        for (let x = 0; x < fw; x++) {
           const ch = art[y][x];
           if (ch === '.') continue;
           const c = colors[ch];
           if (!c) throw new Error(`${name}: unknown colour '${ch}'`);
-          const o = ((row * F + y) * w + col * F + x) * 4;
+          const o = ((row * F + y) * w + col * fw + x) * 4;
           const [r, g, b] = hex(c);
           buf[o] = r;
           buf[o + 1] = g;
@@ -931,8 +1079,9 @@ const out = new URL('../public/sprites/', import.meta.url);
 mkdirSync(out, { recursive: true });
 for (const [name, s] of Object.entries(SPECIES)) {
   const colors = { ...COLORS, ...s.egg };
-  const rows = [s.adult, s.baby, s.eggArt ?? EGG];
-  writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name));
+  const fw = s.width ?? F;
+  const rows = [s.adult, s.baby, s.eggArt ?? EGG].map((r) => r.map((art) => pad(art, fw)));
+  writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name, fw));
 }
 writeFileSync(new URL('effects.png', out), sheet([EFFECTS], EFFECTS.length, COLORS, 'effects'));
 console.log(`Wrote ${Object.keys(SPECIES).length + 1} sprite sheets to public/sprites/`);

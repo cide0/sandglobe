@@ -3,10 +3,10 @@ import { MATERIALS } from '../src/sim/materials';
 import { DISCOVERIES, STARTING_KEYS, discoveryOfMaterial } from '../src/progress/recipes';
 
 describe('discoveries', () => {
-  it('has 52 items with unique keys and names', () => {
-    expect(DISCOVERIES.length).toBe(52);
-    expect(new Set(DISCOVERIES.map((d) => d.key)).size).toBe(52);
-    expect(new Set(DISCOVERIES.map((d) => d.name)).size).toBe(52);
+  it('has 53 items with unique keys and names', () => {
+    expect(DISCOVERIES.length).toBe(53);
+    expect(new Set(DISCOVERIES.map((d) => d.key)).size).toBe(53);
+    expect(new Set(DISCOVERIES.map((d) => d.name)).size).toBe(53);
   });
 
   it('starts with the starting 6, at tier 0', () => {

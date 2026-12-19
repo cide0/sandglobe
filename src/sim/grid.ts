@@ -20,6 +20,28 @@ export const FLAG_CRACK = 16;
  */
 export const FLAG_GROWN_EVEN = 32;
 export const FLAG_GROWN_ODD = 64;
+/**
+ * Part of a scene's structure (a brick wall, a stone mountain, a snowman): it does not
+ * fall or tumble, however hard the ball is shaken, but still burns, melts and dissolves
+ * (any change of material clears the flag). One with fewer than 2 anchored neighbours
+ * comes loose (see anchor.ts), so pieces cut off crumble and fall.
+ */
+export const FLAG_ANCHORED = 128;
+
+/** What a scene adds to the ball beyond its cells (see src/scenes/). */
+export interface SceneState {
+  /** The scene the globe started from (0: none, or Empty). */
+  id: number;
+  /** The temperature the glass pulls everything towards (°C): ROOM_TEMP, or a cold ball's. */
+  ambient: number;
+  /** The scene script's countdown (the volcano's next eruption), in ticks. */
+  timer: number;
+  /** The script's points and boxes (the volcano's vent and chamber, the chimney's top). */
+  readonly params: Int16Array;
+}
+
+/** Number of entries in SceneState.params. */
+export const SCENE_PARAMS = 8;
 
 /**
  * The world grid as a struct of arrays (one entry per cell, index = y * size + x).
@@ -54,6 +76,8 @@ export interface Grid {
   readonly plants: Plants;
   /** The eggs and animals in the ball (not cells: see creatures/store.ts). */
   readonly creatures: Creatures;
+  /** The scene the ball started from, its temperature and its script's state. */
+  readonly scene: SceneState;
 }
 
 /** Ball radius for a grid size: a 4-cell margin is left for the glass rim. */
@@ -102,12 +126,16 @@ export function createGrid(size: number): Grid {
     aux: new Uint32Array(n),
     plants: createPlants(),
     creatures: createCreatures(),
+    scene: { id: 0, ambient: ROOM_TEMP, timer: 0, params: new Int16Array(SCENE_PARAMS) },
   };
   clearGrid(grid);
   return grid;
 }
 
-/** Empties the ball: every live cell becomes empty, every other cell wall, all state reset. */
+/**
+ * Empties the ball: every live cell becomes empty, every other cell wall, all state
+ * reset, and the scene forgotten (room temperature, no script).
+ */
 export function clearGrid(g: Grid): void {
   const { type, mask } = g;
   for (let i = 0; i < type.length; i++) type[i] = mask[i] ? EMPTY : WALL;
@@ -120,13 +148,23 @@ export function clearGrid(g: Grid): void {
   g.aux.fill(0);
   resetPlants(g.plants);
   resetCreatures(g.creatures);
+  resetScene(g);
 }
 
-/** Resets one cell to empty, room-temperature air. */
+/** Forgets the scene the ball started from: room temperature, no script. */
+export function resetScene(g: Grid): void {
+  const sc = g.scene;
+  sc.id = 0;
+  sc.ambient = ROOM_TEMP;
+  sc.timer = 0;
+  sc.params.fill(0);
+}
+
+/** Resets one cell to empty air at the ball's temperature. */
 export function emptyCell(g: Grid, i: number): void {
   g.type[i] = EMPTY;
   g.shade[i] = 0;
-  g.temp[i] = ROOM_TEMP;
+  g.temp[i] = g.scene.ambient;
   g.life[i] = 0;
   g.vx[i] = 0;
   g.vy[i] = 0;

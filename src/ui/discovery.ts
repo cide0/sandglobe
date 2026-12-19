@@ -4,13 +4,17 @@ import type { Progress } from '../progress/progress';
 import { DISCOVERIES, discoveryOfMaterial, isMakeable, type Discovery } from '../progress/recipes';
 import { SAVE_KEY, type Mode } from '../progress/save';
 import type { Renderer } from '../render/renderer';
+import { buildScene } from '../scenes/build';
+import { loadLayout } from '../scenes/load';
+import type { SceneDef } from '../scenes/scene';
 import { clearGrid } from '../sim/grid';
-import { MATERIALS } from '../sim/materials';
+import { EMPTY, MATERIALS, WALL } from '../sim/materials';
 import { decodeGlobe, encodeGlobe } from '../sim/snapshot';
 import type { World } from '../sim/step';
 import { Book, discoverySwatch } from './book';
 import { HintBubble } from './hint';
 import { Menu } from './menu';
+import { ScenePicker } from './scenes';
 import type { Toolbar } from './toolbar';
 import { Celebration } from './unlock';
 
@@ -22,7 +26,8 @@ const AUTOSAVE_MS = 10_000;
 /**
  * Discovery and Sandbox: turns what the sim reports it made into unlocks (with the
  * animation), keeps the palette in step with progress, switches modes (each with its
- * own globe), and saves the globe now and then and when the page is hidden.
+ * own globe), loads preset scenes (the picker opens by itself on a first visit), and
+ * saves the globe now and then and when the page is hidden.
  */
 export class DiscoveryGame {
   private toolbar!: Toolbar;
@@ -30,6 +35,7 @@ export class DiscoveryGame {
   private readonly book: Book;
   private readonly menu: Menu;
   private readonly celebration: Celebration;
+  private readonly scenes: ScenePicker;
   private lastProgress = performance.now();
   /** Set while a mode switch is loading the other globe. */
   private switching = false;
@@ -44,6 +50,10 @@ export class DiscoveryGame {
     this.book = new Book(progress, (d) => this.hintText(d));
     this.menu = new Menu(progress, { changed: () => this.refresh() });
     this.celebration = new Celebration(parent);
+    this.scenes = new ScenePicker(world.grid.size, {
+      hasContents: () => this.hasContents(),
+      pick: (scene) => this.useScene(scene),
+    });
   }
 
   get mode(): Mode {
@@ -54,7 +64,12 @@ export class DiscoveryGame {
   async start(toolbar: Toolbar): Promise<void> {
     this.toolbar = toolbar;
     this.refresh();
+    // A first visit (no globe saved in either mode) starts at the scene picker.
+    const firstVisit =
+      this.progress.globe('discovery') === undefined &&
+      this.progress.globe('sandbox') === undefined;
     await this.loadGlobe(this.mode);
+    if (firstVisit) this.scenes.open();
     window.setInterval(() => {
       if (!document.hidden && !this.switching) void this.saveGlobe(this.mode);
     }, AUTOSAVE_MS);
@@ -130,6 +145,29 @@ export class DiscoveryGame {
 
   openMenu(): void {
     this.menu.open();
+  }
+
+  openScenes(): void {
+    this.hint.hide();
+    this.scenes.open();
+  }
+
+  /** True if the ball holds any material, egg or animal. */
+  hasContents(): boolean {
+    const { type } = this.world.grid;
+    for (let i = 0; i < type.length; i++) if (type[i] !== EMPTY && type[i] !== WALL) return true;
+    return this.world.grid.creatures.species.some((s) => s !== 0);
+  }
+
+  /** Replaces the globe with a scene (or empties it, for null), then saves it. */
+  async useScene(scene: SceneDef | null): Promise<void> {
+    if (scene) buildScene(this.world, scene, await loadLayout(scene));
+    else {
+      clearGrid(this.world.grid);
+      this.world.events.created.fill(0);
+      this.world.events.any = false;
+    }
+    await this.saveGlobe(this.mode);
   }
 
   /** Switches between Discovery and Sandbox, keeping each mode's globe. */

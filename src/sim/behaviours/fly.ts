@@ -1,4 +1,4 @@
-import { FLAG_CRACK, swapCells, type Grid } from '../grid';
+import { FLAG_ANCHORED, FLAG_CRACK, swapCells, type Grid } from '../grid';
 import {
   DENSITY,
   EMPTY,
@@ -190,7 +190,9 @@ function collide(
     // A cell that is itself held up from behind (a pile, a pool) takes the hit as
     // if it were solid ground; only one with room to go is shoved along.
     movable =
-      (f === FAMILY_POWDER || f === FAMILY_LIQUID) && canEnter(type, tj, j + sy * size + sx);
+      (f === FAMILY_POWDER || f === FAMILY_LIQUID) &&
+      (g.flags[j] & FLAG_ANCHORED) === 0 &&
+      canEnter(type, tj, j + sy * size + sx);
   }
 
   let ux = vx[i];

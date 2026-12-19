@@ -216,7 +216,14 @@ body {
   font-weight: 600;
 }
 
-/* Then the search box, the book and the menu. */
+/* The two button rows (in landscape, one grid; see the media query). */
+.controls {
+  display: flex;
+  flex-direction: column;
+  gap: inherit;
+}
+
+/* Then the search box, Scenes, the book and the menu. */
 .top-row {
   display: flex;
   gap: 8px;
@@ -630,6 +637,80 @@ body {
   outline: 2px solid var(--selected);
 }
 
+/* The scene picker: a grid of large thumbnails, and a bar asking before it replaces a globe. */
+.scene-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.scene-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  min-height: 44px;
+  padding: 8px 8px 10px;
+  font: inherit;
+  text-align: center;
+  color: var(--text);
+  background: #1b2742;
+  border: 2px solid var(--line);
+  box-shadow: 0 2px 0 var(--shadow);
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.scene-card:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.scene-card:focus-visible {
+  outline: 2px solid var(--selected);
+}
+
+.scene-thumb {
+  display: block;
+  width: 128px;
+  max-width: 100%;
+  aspect-ratio: 1;
+}
+
+.scene-thumb canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+}
+
+.scene-card strong {
+  font-size: 15px;
+}
+
+.scene-blurb {
+  font-size: 12px;
+  line-height: 1.35;
+  color: #9fb4cf;
+}
+
+.scene-confirm {
+  padding: 12px 16px 16px;
+  background: #1b2742;
+  border-top: 2px solid var(--line);
+}
+
+.scene-confirm[hidden] {
+  display: none;
+}
+
+.scene-confirm p {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
 .menu-status {
   min-height: 1.4em;
   color: #9fd0ee;
@@ -657,12 +738,21 @@ body {
     overflow: hidden;
   }
 
-  .top-row,
-  .tool-row,
+  /* The search, Scenes, book and menu, then the tools, flow on in one grid. */
+  .controls,
   .palette {
     flex: none;
     display: grid;
     grid-template-columns: repeat(4, 56px);
+  }
+
+  .controls {
+    gap: 8px;
+  }
+
+  .controls > .top-row,
+  .controls > .tool-row {
+    display: contents;
   }
 
   .palette {

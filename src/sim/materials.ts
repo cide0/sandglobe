@@ -153,6 +153,7 @@ export const TURTLE_EGG = 62;
 export const PENGUIN_EGG = 63;
 export const SQUIRREL_EGG = 64;
 export const FISH_ROE = 65;
+export const DOG_EGG = 66;
 
 /** "Never": a threshold no temperature reaches. */
 const NEVER_HOT = 32000;
@@ -790,6 +791,7 @@ const ENTRIES: Entry[] = [
   egg(PENGUIN_EGG, 'penguin egg', ['#e6eef4', '#ffffff', '#bccbd8']),
   egg(SQUIRREL_EGG, 'squirrel egg', ['#c8946a', '#e8b88e', '#a07450']),
   egg(FISH_ROE, 'fish roe', ['#f4a46a', '#ffd0a0', '#d87a3a']),
+  egg(DOG_EGG, 'dog egg', ['#f0dcc0', '#b0562a', '#ffffff', '#d4bc98']),
 ];
 
 export const MATERIALS: readonly Material[] = ENTRIES.map((e) => ({ ...BASE, ...e }));

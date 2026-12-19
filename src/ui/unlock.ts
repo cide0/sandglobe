@@ -27,7 +27,7 @@ export interface Unlock {
  * The unlock animation: the pixel where the new thing first appeared flashes and
  * throws out a ring of sparkles, a copy of its swatch flies from there into the
  * palette, which bounces, and a banner slides down for 2 seconds ("New: Glass!").
- * With reduced motion only the banner shows. The jingle comes with sound (M8).
+ * With reduced motion only the banner shows.
  */
 export class Celebration {
   private readonly layer: HTMLElement;

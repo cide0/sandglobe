@@ -39,6 +39,7 @@ import { DISCOVERIES, discoveryOfMaterial, isMakeable } from '../src/progress/re
 import { step, type World } from '../src/sim/step';
 import { CHICK } from '../src/creatures/species';
 import { layEgg } from '../src/creatures/store';
+import { HATCH_TICKS } from '../src/creatures/update';
 import { fillRect, run, world } from './helpers';
 
 /**
@@ -244,6 +245,16 @@ const SCENARIOS: Record<string, Scenario> = {
     },
   },
   'squirrel-egg': { ticks: 8000, setup: (w) => dampDirt(w, ACORN, 1) },
+  'dog-egg': {
+    ticks: 600,
+    setup: (w) => {
+      // A chick hatches on the dirt, then is buried deep under more of it.
+      fillRect(w, 4, 50, 60, 61, DIRT);
+      egg(w, CHICK, 32, 40);
+      run(w, HATCH_TICKS + 30);
+      fillRect(w, 18, 26, 46, 49, DIRT);
+    },
+  },
   'fish-roe': {
     ticks: 6000,
     setup: (w) => {
@@ -443,6 +454,7 @@ describe('every makeable recipe works in the simulation', () => {
       'penguin-egg': [SNOW, ICE, CHICKEN_EGG],
       'squirrel-egg': [DIRT, WATER, ACORN],
       'fish-roe': [SALT_WATER, SEAWEED_SPORE],
+      'dog-egg': [DIRT, CHICKEN_EGG],
     };
     const starting = new Set(['sand', 'water', 'dirt', 'snow', 'lava', 'grass-seeds']);
     for (const d of makeable) {

@@ -14,6 +14,7 @@ Sandglobe is a front-end-only, pixel-art "falling sand" toy: a glass ball you fi
 | `npm run format`    | Prettier                                                         |
 | `npm run icons`     | Regenerate every icon in `public/` from `scripts/make-icons.mjs` |
 | `npm run sprites`   | Regenerate the animal sprites in `public/sprites/`               |
+| `npm run scenes`    | Regenerate the scene layout images in `public/scenes/`           |
 
 Add `?debug` to the URL for the fps / tick time / cell count overlay (it also exposes `window.sandglobe` for tests), and `?unlockAll` to unlock everything without touching the save. Progress lives in localStorage under `sandglobe.save`.
 
@@ -37,7 +38,7 @@ Inside any per-cell loop (sim tick, renderer):
 - **Material:** one entry in `src/sim/materials.ts` (its id is its index), optional rows in `src/sim/reactions.ts`, one test in `tests/`.
 - **Discoveries:** every new material, seed or egg needs an unlock recipe and a hint in `src/progress/recipes.ts`; the reachability test must still pass.
 - **Animal:** a sprite sheet in `public/sprites/`, a species entry in `src/creatures/`, and its egg's hatch condition.
-- **Scene:** one file in `src/scenes/` plus its 256 × 256 layout image, and a thumbnail in the picker.
+- **Scene:** one file in `src/scenes/` (added to `SCENES` in `index.ts`) plus its 256 × 256 layout image in `public/scenes/`, drawn with the colours in `src/scenes/legend.json` (by `scripts/make-scenes.mjs` or by hand); the picker draws its thumbnail from the layout. Anything it does by itself goes in `src/scenes/scripts.ts`.
 
 ## Mobile rules
 

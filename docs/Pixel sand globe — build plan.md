@@ -301,6 +301,7 @@ The player starts with 6 things in the palette: **sand, water, dirt, snow, lava 
 | 4 | Penguin egg | An egg rests in snow next to ice |
 | 4 | Squirrel egg | An oak tree grows to full size |
 | 4 | Fish roe | Seaweed grows |
+| 3 | Dog egg | An animal digs its way up out of deep dirt |
 | 5 | Gunpowder | Coal, sulfur and salt touch each other |
 | 5 | Glitter | A loose glass chunk shatters against the glass during a hard shake |
 | 5 | **Aether** (magic fluid) | Glitter dissolves in nectar warmed by lava |
@@ -453,6 +454,7 @@ Eggs are placed like a material (one tap drops one egg). After 20 to 40 seconds 
 | Penguin | In snow | Snow, ice | Waddles; slides on its belly across ice |
 | Squirrel | Anywhere dry | Trees, ground | Climbs trunks, collects acorns and buries them (new oaks sprout) |
 | Fish | Under water (fish roe) | Inside water | Swims in schools; flops back to water if shaken onto land |
+| Wiener dog | Anywhere | Dirt, sand, snow | Long and low; digs holes, flinging the grains back over its tail |
 
 **How animals work**
 
@@ -506,7 +508,9 @@ The icon is a 32 × 32 pixel-art Sandglobe: a glass ball on a wooden base, holdi
 
 ## Sound effects
 
-Sound ships in v1. All effects are synthesized live with the Web Audio API in a retro 8-bit style that matches the pixel art (square, triangle and noise waves, like old game consoles), so there are no audio files to download and every sound can follow the simulation exactly.
+**Dropped (2026-12-19):** sound was built in M8 and then removed at the owner's request; the game is silent. The design below is kept for reference only.
+
+All effects are synthesized live with the Web Audio API in a retro 8-bit style that matches the pixel art (square, triangle and noise waves, like old game consoles), so there are no audio files to download and every sound can follow the simulation exactly.
 
 | Sound | Triggered by | Character |
 | --- | --- | --- |

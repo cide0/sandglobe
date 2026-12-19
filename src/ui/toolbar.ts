@@ -11,6 +11,7 @@ import {
   menuIcon,
   motionIcon,
   resetIcon,
+  scenesIcon,
   searchIcon,
 } from './icons';
 import { matchesSearch } from './search';
@@ -53,6 +54,8 @@ export interface ToolbarActions {
   book(): void;
   /** Opens the menu (backup, restore, reset). */
   menu(): void;
+  /** Opens the scene picker. */
+  scenes(): void;
 }
 
 /** One arrow-key press turns the globe by this much (15°). */
@@ -60,9 +63,11 @@ const TURN_KEY_STEP = Math.PI / 12;
 
 /**
  * The toolbar: the Discovery / Sandbox switch on a row of its own; a row with the
- * material search, the Discovery book (with the count found) and the menu; a tool row with brush size, eraser, Clear,
- * Reset (stand the globe upright) and (on phones) the Motion switch; then the
- * material swatches and locked "?" slots, the only part that scrolls.
+ * material search, Scenes, the Discovery book (with the count found) and the menu; a
+ * tool row with brush size, eraser, Clear, Reset (stand the globe upright)
+ * and (on phones) the Motion switch; then the material swatches and locked "?"
+ * slots, the only part that scrolls. In landscape the two button rows flow together
+ * in one grid.
  * The current material (large, with its name) floats over the top of the globe.
  * Shaking and turning are done on the globe itself.
  * It edits the shared ToolState; the pointer reads it.
@@ -128,9 +133,17 @@ export class Toolbar {
     this.search.addEventListener('keydown', this.onSearchKey);
     find.append(searchIcon(), this.search);
 
+    const scenes = button(
+      'tool',
+      'Scenes',
+      'Scenes: start from a forest, a house, a beach, a volcano or winter',
+    );
+    scenes.prepend(scenesIcon());
+    scenes.addEventListener('click', () => actions.scenes());
+
     const top = document.createElement('div');
     top.className = 'top-row';
-    top.append(find, this.bookButton, menu);
+    top.append(find, scenes, this.bookButton, menu);
 
     this.palette = document.createElement('div');
     const palette = this.palette;
@@ -173,7 +186,10 @@ export class Toolbar {
       row.append(motion);
     }
 
-    bar.append(modes, top, row, palette);
+    const controls = document.createElement('div');
+    controls.className = 'controls';
+    controls.append(top, row);
+    bar.append(modes, controls, palette);
     parent.append(bar);
     stage.append(this.current);
 

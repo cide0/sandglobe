@@ -74,6 +74,7 @@ const toolbar = new Toolbar(app, stage, tools, {
   mode: (mode) => void game.setMode(mode),
   book: () => game.openBook(),
   menu: () => game.openMenu(),
+  scenes: () => game.openScenes(),
 });
 
 let scale = 1;

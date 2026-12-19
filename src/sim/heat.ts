@@ -1,6 +1,6 @@
 import { placeCell } from './brush';
 import { reportCreated, type SimEvents } from './events';
-import { ROOM_TEMP, type Grid } from './grid';
+import { FLAG_ANCHORED, type Grid } from './grid';
 import {
   BURIED_TO,
   BURN_LIFE,
@@ -50,8 +50,8 @@ const BLAST_SPARKS = 0.3;
 /**
  * One heat pass at sim tick `tick`. In a single scan, each cell trades heat with its
  * right and lower neighbours (so by the time a cell is reached, all four of its
- * exchanges have happened), drifts towards room temperature (the glass cools the
- * ball), and then changes with its temperature: melting, boiling, freezing, catching
+ * exchanges have happened), drifts towards the ball's temperature (the glass cools
+ * the ball, or a cold scene chills it), and then changes with its temperature: melting, boiling, freezing, catching
  * fire, baking when buried, or exploding. Fire and sparks stay at their own heat;
  * snow pulls itself back to its own cold unless warmed right past melting; lava
  * drifts back to its own heat, so only something cold enough makes it set.
@@ -59,6 +59,7 @@ const BLAST_SPARKS = 0.3;
  */
 export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): void {
   const { type, temp, mask, rowMin, rowMax, size } = g;
+  const ambient = g.scene.ambient;
   const salt = Math.imul(tick, 0x2c1b3c6d);
   for (let y = 0; y < size; y++) {
     const x0 = rowMin[y];
@@ -95,10 +96,10 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
         }
       }
 
-      // The glass pulls everything back towards room temperature.
-      if (ti !== ROOM_TEMP) {
+      // The glass pulls everything back towards the ball's temperature.
+      if (ti !== ambient) {
         const k = a === EMPTY ? AIR_AMBIENT : AMBIENT * INV_CAPACITY[a];
-        ti += Math.floor((ROOM_TEMP - ti) * k + dither);
+        ti += Math.floor((ambient - ti) * k + dither);
       }
 
       const source = SOURCE[a];
@@ -164,7 +165,7 @@ function touchesAir(type: Uint8Array, i: number, size: number): boolean {
  * material is kicked outward (the glass contains it). Anchored structures stay.
  */
 export function explode(g: Grid, rng: Rng, events: SimEvents, cx: number, cy: number): void {
-  const { type, temp, mask, vx, vy, size } = g;
+  const { type, temp, mask, vx, vy, flags, size } = g;
   const r = BLAST_RADIUS;
   for (let dy = -r; dy <= r; dy++) {
     const y = cy + dy;
@@ -185,7 +186,11 @@ export function explode(g: Grid, rng: Rng, events: SimEvents, cx: number, cy: nu
         if (rng.chance(BLAST_SPARKS)) placeCell(g, j, SPARK, rng.next());
       } else {
         const f = FAMILY[t];
-        if ((f === FAMILY_POWDER || f === FAMILY_LIQUID) && dist > 0) {
+        if (
+          (f === FAMILY_POWDER || f === FAMILY_LIQUID) &&
+          dist > 0 &&
+          (flags[j] & FLAG_ANCHORED) === 0
+        ) {
           const kick = (BLAST_PUSH * (1 - dist / (r + 1))) / dist;
           vx[j] += dx * kick;
           vy[j] += dy * kick;

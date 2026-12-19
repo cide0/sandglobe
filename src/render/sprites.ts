@@ -23,15 +23,25 @@ import { packHex } from './color';
 
 /*
  * The animals' sprites: one sheet per species in public/sprites/ (made by
- * scripts/make-sprites.mjs), cut into 8 × 8 frames and drawn straight into the
+ * scripts/make-sprites.mjs), cut into frames and drawn straight into the
  * renderer's pixel buffer, over the contents and under the glass rim, so they are
  * art pixels like everything else.
  */
 
-/** A frame is FRAME × FRAME art pixels; a sheet has up to FRAMES of them (5 across, 3 down). */
-const FRAME = 8;
+/**
+ * In a sheet a frame is ART_H art pixels high and the sheet's width / 5 wide: 8 for
+ * most animals, 12 for the wiener dog (the effects sheet's are 8). In the atlas each
+ * frame sits in the middle of a FRAME × FRAME cell, so every sprite turns about the
+ * same centre; a sheet has up to FRAMES of them (5 across, 3 down).
+ */
+const ART_H = 8;
+const FRAME = 12;
 const FRAMES = 15;
 const AREA = FRAME * FRAME;
+/** The cell row of a frame's bottom row (the feet). */
+const ART_BOTTOM = (FRAME + ART_H) / 2 - 1;
+/** Size of the canvas an egg swatch is drawn on. */
+const EGG_SIZE = 8;
 
 /** Frames in a species sheet: the adult's row, the baby's (BABY_ROW on), the egg's. */
 const IDLE = 0;
@@ -79,22 +89,23 @@ export function eggFrame(species: number): Promise<HTMLCanvasElement> {
   let p = eggs.get(species);
   if (!p) {
     p = sheetImage(SHEETS[species]).then((img) => {
-      const fx = (EGG_WHOLE % 5) * FRAME;
-      const fy = ((EGG_WHOLE / 5) | 0) * FRAME;
+      const fw = img.width / 5;
+      const fx = (EGG_WHOLE % 5) * fw;
+      const fy = ((EGG_WHOLE / 5) | 0) * ART_H;
       const raw = document.createElement('canvas');
-      raw.width = FRAME;
-      raw.height = FRAME;
+      raw.width = fw;
+      raw.height = ART_H;
       const rctx = raw.getContext('2d')!;
-      rctx.drawImage(img, fx, fy, FRAME, FRAME, 0, 0, FRAME, FRAME);
+      rctx.drawImage(img, fx, fy, fw, ART_H, 0, 0, fw, ART_H);
       // Centre what is drawn (frog spawn and roe sit at the bottom of their frame).
-      const data = rctx.getImageData(0, 0, FRAME, FRAME).data;
-      let x0 = FRAME;
+      const data = rctx.getImageData(0, 0, fw, ART_H).data;
+      let x0 = fw;
       let x1 = -1;
-      let y0 = FRAME;
+      let y0 = ART_H;
       let y1 = -1;
-      for (let y = 0; y < FRAME; y++) {
-        for (let x = 0; x < FRAME; x++) {
-          if (data[(y * FRAME + x) * 4 + 3] === 0) continue;
+      for (let y = 0; y < ART_H; y++) {
+        for (let x = 0; x < fw; x++) {
+          if (data[(y * fw + x) * 4 + 3] === 0) continue;
           x0 = Math.min(x0, x);
           x1 = Math.max(x1, x);
           y0 = Math.min(y0, y);
@@ -102,11 +113,11 @@ export function eggFrame(species: number): Promise<HTMLCanvasElement> {
         }
       }
       const out = document.createElement('canvas');
-      out.width = FRAME;
-      out.height = FRAME;
+      out.width = EGG_SIZE;
+      out.height = EGG_SIZE;
       if (x1 >= 0) {
-        const dx = Math.floor((FRAME - (x1 - x0 + 1)) / 2) - x0;
-        const dy = Math.floor((FRAME - (y1 - y0 + 1)) / 2) - y0;
+        const dx = Math.floor((EGG_SIZE - (x1 - x0 + 1)) / 2) - x0;
+        const dy = Math.floor((EGG_SIZE - (y1 - y0 + 1)) / 2) - y0;
         out.getContext('2d')!.drawImage(raw, dx, dy);
       }
       return out;
@@ -128,28 +139,36 @@ export async function loadSprites(): Promise<SpriteAtlas> {
       const ctx = canvas.getContext('2d')!;
       ctx.drawImage(img, 0, 0);
       const data = ctx.getImageData(0, 0, img.width, img.height).data;
-      cutSheet(pixels, sheet, new Uint32Array(data.buffer), img.width, img.height);
+      // Species sheets are 5 frames across; the effects sheet's frames are 8 wide.
+      const fw = sheet === 0 ? 8 : img.width / 5;
+      cutSheet(pixels, sheet, new Uint32Array(data.buffer), img.width, img.height, fw);
     }),
   );
   return { pixels };
 }
 
-/** Copies a sheet's frames (row after row, 5 to a row) into the atlas. */
+/**
+ * Copies a sheet's frames (row after row, 5 to a row, each `fw` wide and ART_H high)
+ * into the atlas, each in the middle of its cell.
+ */
 export function cutSheet(
   dest: Uint32Array,
   sheet: number,
   src: Uint32Array,
   width: number,
   height: number,
+  fw: number,
 ): void {
-  const cols = (width / FRAME) | 0;
-  const rows = (height / FRAME) | 0;
+  const cols = (width / fw) | 0;
+  const rows = (height / ART_H) | 0;
+  const ox = (FRAME - fw) >> 1;
+  const oy = (FRAME - ART_H) >> 1;
   for (let row = 0; row < rows; row++) {
     for (let col = 0; col < cols && col < 5; col++) {
       const base = (sheet * FRAMES + row * 5 + col) * AREA;
-      for (let y = 0; y < FRAME; y++) {
-        for (let x = 0; x < FRAME; x++) {
-          dest[base + y * FRAME + x] = src[(row * FRAME + y) * width + col * FRAME + x];
+      for (let y = 0; y < ART_H; y++) {
+        for (let x = 0; x < fw; x++) {
+          dest[base + (y + oy) * FRAME + x + ox] = src[(row * ART_H + y) * width + col * fw + x];
         }
       }
     }
@@ -295,7 +314,7 @@ export function drawCreatures(
 }
 
 /**
- * Draws one frame with its bottom row on row y and its column 4 on column x (turned,
+ * Draws one frame with its bottom row on row y and its middle on column x (turned,
  * it is centred on the body instead), mirrored if `flip`, turned `rot` quarter turns
  * clockwise, all white if `white`, every other pixel if `fade`.
  */
@@ -319,12 +338,12 @@ function blit(
 ): void {
   const { size, mask } = grid;
   const base = (sheet * FRAMES + frame) * AREA;
-  const top = rot === 0 ? y - (FRAME - 1) : Math.round(y - (h - 1) / 2 - 3.5);
+  const top = rot === 0 ? y - ART_BOTTOM : Math.round(y - (h - 1) / 2 - (FRAME - 1) / 2);
   for (let fy = 0; fy < FRAME; fy++) {
     const gy = top + fy;
     if (gy < 0 || gy >= size) continue;
     for (let fx = 0; fx < FRAME; fx++) {
-      const gx = x - 4 + fx;
+      const gx = x - FRAME / 2 + fx;
       if (gx < 0 || gx >= size) continue;
       let sx = fx;
       let sy = fy;

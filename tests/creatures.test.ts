@@ -3,6 +3,7 @@ import {
   ADULT,
   BABY,
   CHICK,
+  DOG,
   DUCK,
   EGG,
   FISH,
@@ -101,6 +102,52 @@ describe('animals', () => {
       expect(Math.round(c.y[k])).toBeLessThanOrEqual(49);
     }
     expect(xs.size).toBeGreaterThan(5);
+  });
+
+  /** Keeps k walking right (no idling, sleeping or turning round) and returns its furthest x. */
+  function walkRight(w: World, k: number, ticks: number): number {
+    const c = w.grid.creatures;
+    let most = c.x[k];
+    for (let t = 0; t < ticks; t++) {
+      if (c.state[k] !== S_SWIM) c.state[k] = S_WALK;
+      c.timer[k] = 100;
+      c.facing[k] = 1;
+      step(w);
+      most = Math.max(most, c.x[k]);
+    }
+    return most;
+  }
+
+  it('walks up and over a hill as steep as a sand pile', () => {
+    const w = world(64, 2);
+    floor(w);
+    // A wooden hill, one cell up for every cell across, its top at x = 30.
+    for (let x = 22; x <= 38; x++) fillRect(w, x, 50 - (8 - Math.abs(x - 30)), x, 49, WOOD);
+    for (const sp of [CHICK, TURTLE, PENGUIN]) {
+      const k = spawnCreature(w.grid.creatures, sp, ADULT, 14, 49, true);
+      expect(walkRight(w, k, 600), `species ${sp}`).toBeGreaterThan(40);
+      w.grid.creatures.species[k] = 0;
+    }
+  });
+
+  it('hops out of a pit too deep to step out of', () => {
+    const w = world(64, 2);
+    floor(w);
+    fillRect(w, 20, 46, 24, 49, WOOD); // walls 4 high
+    fillRect(w, 38, 46, 42, 49, WOOD);
+    const k = spawnCreature(w.grid.creatures, CHICK, ADULT, 30, 49, true);
+    expect(walkRight(w, k, 600)).toBeGreaterThan(44);
+  });
+
+  it('climbs out of the water onto a bank higher than the water', () => {
+    const w = world(64, 2);
+    floor(w);
+    fillRect(w, 36, 40, 60, 49, WOOD); // the bank's top, 3 rows above the water
+    fillRect(w, 4, 43, 35, 49, WATER);
+    run(w, 60);
+    const k = spawnCreature(w.grid.creatures, CHICK, ADULT, 20, 44, true);
+    expect(walkRight(w, k, 900)).toBeGreaterThan(42);
+    expect(Math.round(w.grid.creatures.y[k])).toBe(39);
   });
 
   it('tumbles in a hard shake and lands safely, dizzy for a moment, then carries on', () => {
@@ -245,6 +292,38 @@ describe('animals', () => {
       if (c.state[k] === S_ACT) fastest = Math.max(fastest, Math.abs(c.vx[k]));
     }
     expect(fastest).toBeGreaterThan(0.5);
+  });
+
+  it('a wiener dog digs a hole, throwing the sand back over its tail', () => {
+    const w = world(64, 4);
+    fillRect(w, 4, 44, 60, 61, SAND);
+    run(w, 120);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, DOG, ADULT, 32, 43, true);
+    const sandBefore = count(w.grid, SAND);
+    const surface = (x: number): number => {
+      for (let y = 0; y < 64; y++) if (w.grid.type[idx(w.grid, x, y)] === SAND) return y;
+      return 64;
+    };
+    const before = [33, 34, 35].map(surface);
+    let dug = 0;
+    for (let n = 0; n < 6 && dug === 0; n++) {
+      // Each time it stops to think, dig (facing right, in the same spot).
+      c.x[k] = 32;
+      c.facing[k] = 1;
+      c.state[k] = S_IDLE;
+      c.timer[k] = 1;
+      for (let t = 0; t < 120; t++) {
+        if (c.state[k] === S_ACT) dug++;
+        if (c.state[k] !== S_ACT && t > 0) c.timer[k] = 1;
+        step(w);
+      }
+    }
+    expect(dug).toBeGreaterThan(0);
+    // Sand from in front of it is now lower, and none was lost.
+    const after = [33, 34, 35].map(surface);
+    expect(after.some((y, i) => y > before[i])).toBe(true);
+    expect(count(w.grid, SAND)).toBe(sandBefore);
   });
 
   it('a duck dives for seaweed and eats it', () => {

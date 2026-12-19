@@ -7,6 +7,7 @@ import {
   PENGUIN_EGG,
   SQUIRREL_EGG,
   TURTLE_EGG,
+  DOG_EGG,
   ACORN,
   BERRY_SEED,
   CACTUS_SEED,
@@ -763,6 +764,19 @@ export const DISCOVERIES: readonly Discovery[] = [
     hint: 'Magic grows in something clear.',
     clue: 'Let Aether touch glass.',
     description: 'Pale violet and softly glowing.',
+  },
+  {
+    key: 'dog-egg',
+    material: DOG_EGG,
+    name: 'Dog egg',
+    kind: 'egg',
+    tier: 3,
+    from: ['chicken-egg', 'dirt'],
+    colors: ['#f0dcc0', '#b0562a', '#d4bc98'],
+    recipe: 'An animal digs its way up out of deep dirt.',
+    hint: 'Something small and alive tunnels up out of the earth.',
+    clue: 'Bury an animal deep in dirt.',
+    description: 'Hatches into a long, low wiener dog that digs holes.',
   },
 ];
 

@@ -308,3 +308,28 @@ export function searchIcon(): SVGSVGElement {
     { o: INK, r: '#9fb4cf', g: '#2b4566', l: '#d7eefb', h: '#a0703a' },
   );
 }
+
+export function scenesIcon(): SVGSVGElement {
+  // A little framed picture: a tree beside a glowing volcano.
+  return pixelIcon(
+    [
+      '................',
+      '.oooooooooooooo.',
+      '.osssssssssssso.',
+      '.ossssssssslsso.',
+      '.ossgssssssllso.',
+      '.osgggssssrllso.',
+      '.osgggsssrrrlso.',
+      '.ossbsssrrrrrlo.',
+      '.ossbssrrrrrrro.',
+      '.oddddddddddddo.',
+      '.oddddddddddddo.',
+      '.oooooooooooooo.',
+      '................',
+      '................',
+      '................',
+      '................',
+    ],
+    { o: INK, s: '#3b5a80', g: '#5aa83c', b: '#8a5a2b', r: '#7a7a84', l: '#ff8a2a', d: '#7a5233' },
+  );
+}

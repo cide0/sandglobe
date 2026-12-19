@@ -1,13 +1,16 @@
 import { placeCell } from './brush';
-import { clearGrid, type Grid } from './grid';
-import { EMPTY, FLOWER, MATERIAL_COUNT } from './materials';
+import { clearGrid, FLAG_ANCHORED, ROOM_TEMP, SCENE_PARAMS, type Grid } from './grid';
+import { EMPTY, FLOWER, MATERIAL_COUNT, START_TEMP } from './materials';
 import { MAX_PLANTS, PLANT_FREE } from './plantTable';
 import type { Rng } from '../util/rng';
 import { ADULT, SPECIES_COUNT } from '../creatures/species';
 import { MAX_CREATURES, S_DYING, spawnCreature } from '../creatures/store';
 
-/** Snapshot format version (the first byte). 1: materials only; 2: plants too; 3: and animals. */
-const FORMAT = 3;
+/**
+ * Snapshot format version (the first byte). 1: materials only; 2: plants too; 3: and
+ * animals; 4: and the scene (its id, temperature, script state and anchored cells).
+ */
+const FORMAT = 4;
 
 /** A loaded hen waits this long (30 s) before laying, and a loaded pair before a baby. */
 const LOADED_COOLDOWN = 1800;
@@ -28,6 +31,10 @@ const PLANT_BYTES = 9;
  * a count byte of eggs and animals and per one: species, stage, x and y in eighths
  * of a cell (2 bytes each), a bits byte (1 facing right, 2 holding an acorn) and its
  * age in ticks (varint). They load standing still, at whatever they were doing.
+ * Then the scene: its id, its temperature (a signed byte), its script's timer (a
+ * zigzag varint), its SCENE_PARAMS points (2 bytes each, signed little-endian), and
+ * which live cells are anchored, as alternating run lengths (varints) starting
+ * with a run of loose cells.
  */
 export function encodeGlobe(g: Grid): Uint8Array {
   const { type, aux, mask, size } = g;
@@ -100,6 +107,25 @@ export function encodeGlobe(g: Grid): Uint8Array {
     out.push((c.facing[k] > 0 ? 1 : 0) | (c.carry[k] ? 2 : 0));
     pushVarint(out, c.age[k]);
   }
+
+  const sc = g.scene;
+  out.push(sc.id, sc.ambient & 0xff);
+  pushVarint(out, sc.timer >= 0 ? sc.timer * 2 : -sc.timer * 2 - 1);
+  for (let k = 0; k < SCENE_PARAMS; k++) out.push(sc.params[k] & 0xff, (sc.params[k] >> 8) & 0xff);
+  const flags = g.flags;
+  let anchored = false;
+  run = 0;
+  for (let i = 0; i < flags.length; i++) {
+    if (mask[i] === 0) continue;
+    if (((flags[i] & FLAG_ANCHORED) !== 0) === anchored) {
+      run++;
+      continue;
+    }
+    pushVarint(out, run);
+    anchored = !anchored;
+    run = 1;
+  }
+  pushVarint(out, run);
   return Uint8Array.from(out);
 }
 
@@ -119,7 +145,7 @@ function pushVarint(out: number[], value: number): void {
 
 /**
  * Fills the ball from a snapshot made by encodeGlobe (or an older one: format 1
- * has no plants, format 2 no animals). Unknown materials (from a newer version) load as empty.
+ * has no plants, format 2 no animals, format 3 no scene). Unknown materials (from a newer version) load as empty.
  * Returns false, leaving the ball empty, if the snapshot is damaged or for another
  * grid size.
  */
@@ -128,7 +154,8 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
   const format = bytes[0];
   if (
     bytes.length < 3 ||
-    (format !== 1 && format !== 2 && format !== 3) ||
+    format < 1 ||
+    format > FORMAT ||
     (bytes[1] | (bytes[2] << 8)) !== g.size
   ) {
     return false;
@@ -210,6 +237,42 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
     c.age[s] = age;
     c.carry[s] = (bits & 2) !== 0 ? 1 : 0;
     c.cooldown[s] = LOADED_COOLDOWN;
+  }
+  if (format === 3) return true;
+
+  if (r.p + 2 > bytes.length) return fail(g);
+  const sc = g.scene;
+  sc.id = bytes[r.p++];
+  sc.ambient = (bytes[r.p++] << 24) >> 24;
+  const timer = readVarint(bytes, r);
+  if (timer < 0 || r.p + SCENE_PARAMS * 2 > bytes.length) return fail(g);
+  sc.timer = timer % 2 === 0 ? timer / 2 : -(timer + 1) / 2;
+  for (let k = 0; k < SCENE_PARAMS; k++) {
+    sc.params[k] = bytes[r.p] | (bytes[r.p + 1] << 8);
+    r.p += 2;
+  }
+  const flags = g.flags;
+  let anchored = false;
+  i = 0;
+  live = 0;
+  while (live < g.liveCount) {
+    const run = readVarint(bytes, r);
+    if (run < 0) return fail(g);
+    for (let k = 0; k < run; k++) {
+      while (i < flags.length && mask[i] === 0) i++;
+      if (i >= flags.length) return fail(g);
+      if (anchored && type[i] !== EMPTY) flags[i] |= FLAG_ANCHORED;
+      i++;
+      live++;
+    }
+    anchored = !anchored;
+  }
+  // A cold ball's cells load at its temperature (lava and snow keep their own).
+  if (sc.ambient !== ROOM_TEMP) {
+    const temp = g.temp;
+    for (let j = 0; j < type.length; j++) {
+      if (mask[j] === 1 && START_TEMP[type[j]] === ROOM_TEMP) temp[j] = sc.ambient;
+    }
   }
   return true;
 }
