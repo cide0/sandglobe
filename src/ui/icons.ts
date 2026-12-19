@@ -1,3 +1,5 @@
+import { SPECIES_OF_EGG } from '../creatures/species';
+import { eggFrame } from '../render/sprites';
 import { MATERIALS } from '../sim/materials';
 import { Rng } from '../util/rng';
 
@@ -128,7 +130,8 @@ export function brushIcon(index: number): SVGSVGElement {
 
 /**
  * A grainy swatch of a material, drawn from its own palette with a fixed seed,
- * so the toolbar uses exactly the colours you will see in the globe.
+ * so the toolbar uses exactly the colours you will see in the globe. An egg is
+ * drawn as the egg itself, as it looks in the globe, with nothing round it.
  */
 export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -138,6 +141,21 @@ export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement 
   c.setAttribute('aria-hidden', 'true');
   const ctx = c.getContext('2d')!;
   const palette = MATERIALS[material].palette;
+  const species = SPECIES_OF_EGG[material];
+  if (species !== 0) {
+    c.classList.add('egg');
+    // The sprite sheet is usually loaded already; until it is, the swatch is empty.
+    eggFrame(species).then(
+      (egg) =>
+        ctx.drawImage(
+          egg,
+          Math.floor((pixels - egg.width) / 2),
+          Math.floor((pixels - egg.height) / 2),
+        ),
+      () => {},
+    );
+    return c;
+  }
   const rng = new Rng(material * 7919 + 1);
   for (let y = 0; y < pixels; y++) {
     for (let x = 0; x < pixels; x++) {

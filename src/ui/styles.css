@@ -701,3 +701,9 @@ body {
     padding-right: 2px;
   }
 }
+
+/* Eggs are drawn as the egg alone: no square round them. The border keeps its
+   room (transparent), so egg icons line up with every other swatch. */
+canvas.swatch.egg {
+  border-color: transparent;
+}

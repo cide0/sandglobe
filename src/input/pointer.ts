@@ -1,6 +1,8 @@
 import { onWood } from '../render/globe';
 import type { Renderer } from '../render/renderer';
 import type { Ball } from '../sim/ball';
+import { SPECIES_OF_EGG } from '../creatures/species';
+import { layEgg } from '../creatures/store';
 import { paintStroke } from '../sim/brush';
 import type { World } from '../sim/step';
 import { brushMaterial, brushRadius, brushSpray, type ToolState } from '../ui/tools';
@@ -66,6 +68,14 @@ export class PointerInput {
   /** Paints from the last painted position to the pointer. Call once per sim tick. */
   apply(w: World): void {
     if (this.pourId === null) return;
+    const species = SPECIES_OF_EGG[brushMaterial(this.tools)];
+    if (species !== 0) {
+      // Eggs: one per tap, where it was pressed.
+      if (!this.painted) layEgg(w.grid.creatures, species, this.x, this.y);
+      this.painted = true;
+      if (this.released) this.pourId = null;
+      return;
+    }
     paintStroke(
       w,
       this.lastX,

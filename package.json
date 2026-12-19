@@ -15,7 +15,8 @@
     "typecheck": "tsc --noEmit",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "icons": "node scripts/make-icons.mjs"
+    "icons": "node scripts/make-icons.mjs",
+    "sprites": "node scripts/make-sprites.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",

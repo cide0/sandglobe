@@ -1,0 +1,368 @@
+import { ADULT, bodyH, bodyW, EGG, SHEETS } from '../creatures/species';
+import {
+  MAX_CREATURES,
+  S_ACT,
+  S_CLIMB,
+  S_DIZZY,
+  S_DYING,
+  S_FLEE,
+  S_SLEEP,
+  S_SWIM,
+  S_TUMBLE,
+  S_WALK,
+} from '../creatures/store';
+import {
+  CRACK_TICKS,
+  DYING_TICKS,
+  FLASH_TICKS,
+  HATCH_TICKS,
+  TOPPLE_TICKS,
+} from '../creatures/update';
+import type { Grid } from '../sim/grid';
+import { packHex } from './color';
+
+/*
+ * The animals' sprites: one sheet per species in public/sprites/ (made by
+ * scripts/make-sprites.mjs), cut into 8 × 8 frames and drawn straight into the
+ * renderer's pixel buffer, over the contents and under the glass rim, so they are
+ * art pixels like everything else.
+ */
+
+/** A frame is FRAME × FRAME art pixels; a sheet has up to FRAMES of them (5 across, 3 down). */
+const FRAME = 8;
+const FRAMES = 15;
+const AREA = FRAME * FRAME;
+
+/** Frames in a species sheet: the adult's row, the baby's (BABY_ROW on), the egg's. */
+const IDLE = 0;
+const WALK = 1;
+const ACT = 3;
+const SLEEP = 4;
+const BABY_ROW = 5;
+const EGG_WHOLE = 10;
+const EGG_CRACKED = 11;
+/** Frames in the effects sheet (sheet 0). */
+const GHOST = 0;
+const ZZZ = 1;
+
+const WHITE = packHex('#ffffff');
+const STAR = packHex('#f8d84a');
+const SPARKLE = packHex('#f4fbff');
+const ACORN = packHex('#8a5a2a');
+
+/** Every frame of every sheet, as packed colours (alpha 0 is see-through). */
+export interface SpriteAtlas {
+  readonly pixels: Uint32Array;
+}
+
+const images = new Map<string, Promise<HTMLImageElement>>();
+
+/** A sheet from public/sprites/, loaded once and shared (the globe and the egg swatches). */
+function sheetImage(name: string): Promise<HTMLImageElement> {
+  let p = images.get(name);
+  if (!p) {
+    const img = new Image();
+    img.src = `${import.meta.env.BASE_URL}sprites/${name}.png`;
+    p = img.decode().then(() => img);
+    images.set(name, p);
+  }
+  return p;
+}
+
+const eggs = new Map<number, Promise<HTMLCanvasElement>>();
+
+/**
+ * A species' egg as drawn in the globe: its egg frame from the sheet (frame
+ * EGG_WHOLE), centred on an 8 × 8 transparent canvas. Made once per species.
+ */
+export function eggFrame(species: number): Promise<HTMLCanvasElement> {
+  let p = eggs.get(species);
+  if (!p) {
+    p = sheetImage(SHEETS[species]).then((img) => {
+      const fx = (EGG_WHOLE % 5) * FRAME;
+      const fy = ((EGG_WHOLE / 5) | 0) * FRAME;
+      const raw = document.createElement('canvas');
+      raw.width = FRAME;
+      raw.height = FRAME;
+      const rctx = raw.getContext('2d')!;
+      rctx.drawImage(img, fx, fy, FRAME, FRAME, 0, 0, FRAME, FRAME);
+      // Centre what is drawn (frog spawn and roe sit at the bottom of their frame).
+      const data = rctx.getImageData(0, 0, FRAME, FRAME).data;
+      let x0 = FRAME;
+      let x1 = -1;
+      let y0 = FRAME;
+      let y1 = -1;
+      for (let y = 0; y < FRAME; y++) {
+        for (let x = 0; x < FRAME; x++) {
+          if (data[(y * FRAME + x) * 4 + 3] === 0) continue;
+          x0 = Math.min(x0, x);
+          x1 = Math.max(x1, x);
+          y0 = Math.min(y0, y);
+          y1 = Math.max(y1, y);
+        }
+      }
+      const out = document.createElement('canvas');
+      out.width = FRAME;
+      out.height = FRAME;
+      if (x1 >= 0) {
+        const dx = Math.floor((FRAME - (x1 - x0 + 1)) / 2) - x0;
+        const dy = Math.floor((FRAME - (y1 - y0 + 1)) / 2) - y0;
+        out.getContext('2d')!.drawImage(raw, dx, dy);
+      }
+      return out;
+    });
+    eggs.set(species, p);
+  }
+  return p;
+}
+
+/** Loads every sheet. */
+export async function loadSprites(): Promise<SpriteAtlas> {
+  const pixels = new Uint32Array(SHEETS.length * FRAMES * AREA);
+  await Promise.all(
+    SHEETS.map(async (name, sheet) => {
+      const img = await sheetImage(name);
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(img, 0, 0);
+      const data = ctx.getImageData(0, 0, img.width, img.height).data;
+      cutSheet(pixels, sheet, new Uint32Array(data.buffer), img.width, img.height);
+    }),
+  );
+  return { pixels };
+}
+
+/** Copies a sheet's frames (row after row, 5 to a row) into the atlas. */
+export function cutSheet(
+  dest: Uint32Array,
+  sheet: number,
+  src: Uint32Array,
+  width: number,
+  height: number,
+): void {
+  const cols = (width / FRAME) | 0;
+  const rows = (height / FRAME) | 0;
+  for (let row = 0; row < rows; row++) {
+    for (let col = 0; col < cols && col < 5; col++) {
+      const base = (sheet * FRAMES + row * 5 + col) * AREA;
+      for (let y = 0; y < FRAME; y++) {
+        for (let x = 0; x < FRAME; x++) {
+          dest[base + y * FRAME + x] = src[(row * FRAME + y) * width + col * FRAME + x];
+        }
+      }
+    }
+  }
+}
+
+/**
+ * Draws every egg and animal into `out` (the renderer's canvas, `side` pixels square,
+ * the grid's corner at (left, left)), skipping pixels outside the ball and pixels the
+ * glass rim (`front`) covers.
+ */
+export function drawCreatures(
+  out: Uint32Array,
+  side: number,
+  left: number,
+  grid: Grid,
+  front: Uint32Array,
+  atlas: SpriteAtlas,
+  tick: number,
+): void {
+  const c = grid.creatures;
+  for (let k = 0; k < MAX_CREATURES; k++) {
+    const sp = c.species[k];
+    if (sp === 0) continue;
+    const stage = c.stage[k];
+    const state = c.state[k];
+    const h = bodyH(sp, stage);
+    let x = Math.round(c.x[k]);
+    let y = Math.round(c.y[k]);
+    let sheet = sp;
+    let frame: number;
+    let rot = 0;
+    let flip = c.facing[k] < 0;
+    let white = false;
+    let fade = false;
+
+    if (stage === EGG) {
+      const cracked = c.age[k] >= HATCH_TICKS - CRACK_TICKS;
+      frame = cracked ? EGG_CRACKED : EGG_WHOLE;
+      rot = c.spin[k];
+      flip = false;
+      // About to hatch: it wobbles.
+      if (cracked && ((tick >> 2) & 1) === 1) x += (tick >> 3) & 1 ? 1 : -1;
+    } else {
+      const row = stage === ADULT ? 0 : BABY_ROW;
+      frame = row + IDLE;
+      if (state === S_WALK || state === S_FLEE)
+        frame = row + WALK + (((tick >> (state === S_FLEE ? 2 : 3)) + k) & 1);
+      else if (state === S_SWIM) frame = row + WALK + (((tick >> 4) + k) & 1);
+      else if (state === S_ACT || state === S_CLIMB) frame = row + ACT;
+      else if (state === S_SLEEP) frame = row + SLEEP;
+      else if (state === S_TUMBLE) rot = c.spin[k];
+      else if (state === S_DYING) {
+        const t = c.timer[k];
+        if (t < FLASH_TICKS) white = ((t >> 2) & 1) === 1;
+        else if (t < TOPPLE_TICKS) rot = flip ? 1 : 3;
+        else {
+          // Its ghost floats up and fades.
+          sheet = 0;
+          frame = GHOST;
+          flip = false;
+          y -= ((t - TOPPLE_TICKS) / 4) | 0;
+          fade = t > DYING_TICKS - 30;
+        }
+      }
+    }
+    blit(
+      out,
+      side,
+      left,
+      grid,
+      front,
+      atlas.pixels,
+      sheet,
+      frame,
+      x,
+      y,
+      h,
+      rot,
+      flip,
+      white,
+      fade,
+      tick,
+    );
+
+    if (stage === EGG || state === S_DYING) continue;
+    const top = y - h;
+    if (state === S_DIZZY) {
+      // Two stars circling over its head.
+      const a = tick * 0.15 + k;
+      const sx = Math.round(Math.cos(a) * 3);
+      const sy = Math.round(Math.sin(a));
+      dot(out, side, left, grid, front, x + sx, top - 1 + sy, STAR);
+      dot(out, side, left, grid, front, x - sx, top - 1 - sy, STAR);
+    } else if (state === S_SLEEP) {
+      const lift = (tick >> 5) & 1;
+      blit(
+        out,
+        side,
+        left,
+        grid,
+        front,
+        atlas.pixels,
+        0,
+        ZZZ,
+        x + 3 * c.facing[k],
+        top + 3 - lift,
+        8,
+        0,
+        false,
+        false,
+        false,
+        tick,
+      );
+    }
+    if (c.float[k] > 0 && ((tick + k * 7) & 3) === 0) {
+      const w = bodyW(sp, stage);
+      const h2 = Math.imul(tick + k, 0x9e3779b1) >>> 0;
+      dot(
+        out,
+        side,
+        left,
+        grid,
+        front,
+        x - (w >> 1) + (h2 % (w + 2)) - 1,
+        y - ((h2 >>> 8) % (h + 1)),
+        SPARKLE,
+      );
+    }
+    if (c.carry[k] !== 0) {
+      dot(
+        out,
+        side,
+        left,
+        grid,
+        front,
+        x + c.facing[k] * ((bodyW(sp, stage) >> 1) + 1),
+        top + 3,
+        ACORN,
+      );
+    }
+  }
+}
+
+/**
+ * Draws one frame with its bottom row on row y and its column 4 on column x (turned,
+ * it is centred on the body instead), mirrored if `flip`, turned `rot` quarter turns
+ * clockwise, all white if `white`, every other pixel if `fade`.
+ */
+function blit(
+  out: Uint32Array,
+  side: number,
+  left: number,
+  grid: Grid,
+  front: Uint32Array,
+  pixels: Uint32Array,
+  sheet: number,
+  frame: number,
+  x: number,
+  y: number,
+  h: number,
+  rot: number,
+  flip: boolean,
+  white: boolean,
+  fade: boolean,
+  tick: number,
+): void {
+  const { size, mask } = grid;
+  const base = (sheet * FRAMES + frame) * AREA;
+  const top = rot === 0 ? y - (FRAME - 1) : Math.round(y - (h - 1) / 2 - 3.5);
+  for (let fy = 0; fy < FRAME; fy++) {
+    const gy = top + fy;
+    if (gy < 0 || gy >= size) continue;
+    for (let fx = 0; fx < FRAME; fx++) {
+      const gx = x - 4 + fx;
+      if (gx < 0 || gx >= size) continue;
+      let sx = fx;
+      let sy = fy;
+      if (rot === 1) {
+        sx = fy;
+        sy = FRAME - 1 - fx;
+      } else if (rot === 2) {
+        sx = FRAME - 1 - fx;
+        sy = FRAME - 1 - fy;
+      } else if (rot === 3) {
+        sx = FRAME - 1 - fy;
+        sy = fx;
+      }
+      if (flip) sx = FRAME - 1 - sx;
+      const p = pixels[base + sy * FRAME + sx];
+      if (p >>> 24 === 0) continue;
+      if (fade && ((gx + gy + tick) & 1) === 1) continue;
+      const i = gy * size + gx;
+      if (mask[i] === 0) continue;
+      const o = (gy + left) * side + gx + left;
+      if (front[o] !== 0) continue;
+      out[o] = white ? WHITE : p;
+    }
+  }
+}
+
+function dot(
+  out: Uint32Array,
+  side: number,
+  left: number,
+  grid: Grid,
+  front: Uint32Array,
+  x: number,
+  y: number,
+  color: number,
+): void {
+  const { size, mask } = grid;
+  if (x < 0 || y < 0 || x >= size || y >= size || mask[y * size + x] === 0) return;
+  const o = (y + left) * side + x + left;
+  if (front[o] === 0) out[o] = color;
+}

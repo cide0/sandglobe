@@ -1,3 +1,4 @@
+import { creatureCount } from '../creatures/store';
 import type { Grid } from '../sim/grid';
 import type { Gravity } from '../sim/motion';
 import { EMPTY, WALL } from '../sim/materials';
@@ -43,6 +44,7 @@ export class DebugOverlay {
       `render ${render.toFixed(2)} ms\n` +
       `cells  ${this.countCells()} / ${this.grid.liveCount}\n` +
       `grid   ${this.grid.size}  x${this.scale()}\n` +
+      `life   ${creatureCount(this.grid.creatures)}\n` +
       `grav   ${this.gravityText()}`;
     this.frames = 0;
     this.ticks = 0;

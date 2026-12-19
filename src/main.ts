@@ -2,6 +2,8 @@ import './ui/styles.css';
 import { MotionInput } from './input/motion';
 import { PointerInput } from './input/pointer';
 import { Renderer } from './render/renderer';
+import { loadSprites } from './render/sprites';
+import { layEgg, spawnCreature } from './creatures/store';
 import { Ball } from './sim/ball';
 import { dissolveStep } from './sim/brush';
 import { createWorld, setWorldGravity, step } from './sim/step';
@@ -29,6 +31,10 @@ const canvas = document.getElementById('globe') as HTMLCanvasElement;
 const params = new URLSearchParams(location.search);
 const world = createWorld(GRID_SIZE, (Math.random() * 2 ** 32) >>> 0);
 const renderer = new Renderer(canvas, world.grid);
+loadSprites().then(
+  (atlas) => renderer.setSprites(atlas),
+  (err: unknown) => console.warn('Animal sprites failed to load', err),
+);
 const tools = createToolState();
 const ball = new Ball();
 /** Randomness for the Space-key shake; the sim keeps its own seeded generator. */
@@ -81,8 +87,13 @@ fit();
 const debug = params.has('debug')
   ? new DebugOverlay(document.body, world.grid, world.gravity, () => scale)
   : null;
-// With ?debug, the world, the ball and progress are reachable from the console for testing.
-if (debug) Object.assign(window, { sandglobe: { world, ball, progress, game } });
+// With ?debug, the world, the ball, progress and ways to add animals are reachable from the
+// console for testing.
+if (debug) {
+  Object.assign(window, {
+    sandglobe: { world, ball, progress, game, spawnCreature, layEgg, renderer },
+  });
+}
 
 const onCreated = (material: number, cell: number): void => game.created(material, cell);
 

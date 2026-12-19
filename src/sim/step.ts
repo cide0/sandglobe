@@ -10,6 +10,7 @@ import { PLANT_EVERY, stepPlants } from './plants';
 import { react } from './reactions';
 import { createRings, type Rings } from './turn';
 import { createWaves, stepWaves, type Waves } from './waves';
+import { stepCreatures } from '../creatures/update';
 import { Rng } from '../util/rng';
 
 /** Everything the simulation needs between ticks. Pure data; no DOM. */
@@ -18,6 +19,8 @@ export interface World {
   readonly rng: Rng;
   /** The plants' own random numbers, so plants never change how the rest plays out. */
   readonly plantRng: Rng;
+  /** The animals' own random numbers, likewise. */
+  readonly creatureRng: Rng;
   /** Gravity and the shake push. Change them with setWorldGravity. */
   readonly gravity: Gravity;
   /** The ball's cells as rings, for turning the contents with the glass. */
@@ -37,6 +40,7 @@ export function createWorld(size: number, seed: number): World {
     grid,
     rng: new Rng(seed),
     plantRng: new Rng(seed ^ 0x5eed1e55),
+    creatureRng: new Rng(seed ^ 0x0c4ea7e5),
     gravity: createGravity(size),
     rings: createRings(grid),
     waves: createWaves(size),
@@ -54,7 +58,7 @@ export function setWorldGravity(w: World, gx: number, gy: number, px = 0, py = 0
 /**
  * One simulation tick. Order: apply motion, move cells, let liquid bodies flow
  * (waves), run reactions, diffuse heat, grow plants (every PLANT_EVERY ticks), and
- * (in a later milestone) update animals.
+ * move the eggs and animals.
  *
  * Cells are scanned starting from the side gravity points to (bottom-up for normal
  * gravity, left first when it points left), so a falling column moves as one; along
@@ -112,4 +116,5 @@ export function step(w: World): void {
   react(g, rng, w.events, w.tick);
   stepHeat(g, rng, w.events, w.tick);
   if (w.tick % PLANT_EVERY === 0) stepPlants(g, w.plantRng, w.events, m, w.tick);
+  stepCreatures(g, w.creatureRng, w.events, m, w.tick);
 }

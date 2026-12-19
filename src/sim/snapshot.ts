@@ -3,9 +3,14 @@ import { clearGrid, type Grid } from './grid';
 import { EMPTY, FLOWER, MATERIAL_COUNT } from './materials';
 import { MAX_PLANTS, PLANT_FREE } from './plantTable';
 import type { Rng } from '../util/rng';
+import { ADULT, SPECIES_COUNT } from '../creatures/species';
+import { MAX_CREATURES, S_DYING, spawnCreature } from '../creatures/store';
 
-/** Snapshot format version (the first byte). 1: materials only; 2: plants too. */
-const FORMAT = 2;
+/** Snapshot format version (the first byte). 1: materials only; 2: plants too; 3: and animals. */
+const FORMAT = 3;
+
+/** A loaded hen waits this long (30 s) before laying, and a loaded pair before a baby. */
+const LOADED_COOLDOWN = 1800;
 
 /** Fields saved per plant, after its id. */
 const PLANT_BYTES = 9;
@@ -19,7 +24,10 @@ const PLANT_BYTES = 9;
  * well. Shades, velocities, temperatures and timers are not kept: a loaded globe is
  * at rest and its grains get fresh shades (flowers keep their colour, from aux).
  * Layout: format byte, grid size (2 bytes, little-endian), the material runs, the
- * aux runs, a plant count byte, then per plant its id and PLANT_BYTES fields.
+ * aux runs, a plant count byte, then per plant its id and PLANT_BYTES fields, then
+ * a count byte of eggs and animals and per one: species, stage, x and y in eighths
+ * of a cell (2 bytes each), a bits byte (1 facing right, 2 holding an acorn) and its
+ * age in ticks (varint). They load standing still, at whatever they were doing.
  */
 export function encodeGlobe(g: Grid): Uint8Array {
   const { type, aux, mask, size } = g;
@@ -78,6 +86,20 @@ export function encodeGlobe(g: Grid): Uint8Array {
       Math.min(255, p.dry[id] >> 4),
     );
   }
+
+  const c = g.creatures;
+  const slots: number[] = [];
+  for (let k = 0; k < MAX_CREATURES; k++) {
+    if (c.species[k] !== 0 && c.state[k] !== S_DYING) slots.push(k);
+  }
+  out.push(slots.length);
+  for (const k of slots) {
+    const x = Math.max(0, Math.min(0xffff, Math.round(c.x[k] * 8)));
+    const y = Math.max(0, Math.min(0xffff, Math.round(c.y[k] * 8)));
+    out.push(c.species[k], c.stage[k], x & 0xff, x >> 8, y & 0xff, y >> 8);
+    out.push((c.facing[k] > 0 ? 1 : 0) | (c.carry[k] ? 2 : 0));
+    pushVarint(out, c.age[k]);
+  }
   return Uint8Array.from(out);
 }
 
@@ -96,8 +118,8 @@ function pushVarint(out: number[], value: number): void {
 }
 
 /**
- * Fills the ball from a snapshot made by encodeGlobe (or an older format-1 one,
- * which has no plants). Unknown materials (from a newer version) load as empty.
+ * Fills the ball from a snapshot made by encodeGlobe (or an older one: format 1
+ * has no plants, format 2 no animals). Unknown materials (from a newer version) load as empty.
  * Returns false, leaving the ball empty, if the snapshot is damaged or for another
  * grid size.
  */
@@ -106,7 +128,7 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
   const format = bytes[0];
   if (
     bytes.length < 3 ||
-    (format !== 1 && format !== 2) ||
+    (format !== 1 && format !== 2 && format !== 3) ||
     (bytes[1] | (bytes[2] << 8)) !== g.size
   ) {
     return false;
@@ -165,6 +187,29 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
     r.p += 2;
     p.dry[id] = bytes[r.p++] << 4;
     p.age[id] = 1000; // long past sprouting
+  }
+  if (format === 2) return true;
+
+  if (r.p >= bytes.length) return fail(g);
+  const n = bytes[r.p++];
+  const c = g.creatures;
+  for (let k = 0; k < n; k++) {
+    if (r.p + 7 > bytes.length) return fail(g);
+    const species = bytes[r.p];
+    const stage = bytes[r.p + 1];
+    const x = (bytes[r.p + 2] | (bytes[r.p + 3] << 8)) / 8;
+    const y = (bytes[r.p + 4] | (bytes[r.p + 5] << 8)) / 8;
+    const bits = bytes[r.p + 6];
+    r.p += 7;
+    const age = readVarint(bytes, r);
+    if (age < 0) return fail(g);
+    // Unknown species (from a newer version) are left out.
+    if (species === 0 || species >= SPECIES_COUNT || stage > ADULT) continue;
+    const s = spawnCreature(c, species, stage, x, y, (bits & 1) !== 0);
+    if (s < 0) continue;
+    c.age[s] = age;
+    c.carry[s] = (bits & 2) !== 0 ? 1 : 0;
+    c.cooldown[s] = LOADED_COOLDOWN;
   }
   return true;
 }

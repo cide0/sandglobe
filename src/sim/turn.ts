@@ -1,3 +1,4 @@
+import { turnCreatures } from '../creatures/store';
 import type { Grid } from './grid';
 import { EMPTY, FAMILY, FAMILY_LIQUID } from './materials';
 
@@ -96,6 +97,7 @@ export function turnContents(g: Grid, rings: Rings, angle: number): void {
   if (angle === 0) return;
   const { start, owed, owedSlip } = rings;
   const carried = angle * CARRY;
+  turnCreatures(g.creatures, g.cx, g.cy, carried);
   const c = Math.cos(carried);
   const s = Math.sin(carried);
   const slip = angle * (LIQUID_CARRY - CARRY);

@@ -5,6 +5,8 @@ import { idx } from '../src/sim/grid';
 import {
   ACORN,
   AETHER,
+  CHICKEN_EGG,
+  SEAWEED_SPORE,
   ASH,
   BERRIES,
   BERRY_JUICE,
@@ -35,6 +37,8 @@ import {
 } from '../src/sim/materials';
 import { DISCOVERIES, discoveryOfMaterial, isMakeable } from '../src/progress/recipes';
 import { step, type World } from '../src/sim/step';
+import { CHICK } from '../src/creatures/species';
+import { layEgg } from '../src/creatures/store';
 import { fillRect, run, world } from './helpers';
 
 /**
@@ -198,6 +202,55 @@ const SCENARIOS: Record<string, Scenario> = {
       fillRect(w, 24, 20, 40, 20, GRASS_SEED);
     },
   },
+  // Eggs (M7): from what plants do, and from where an egg rests or a chick goes.
+  'chicken-egg': { ticks: 8000, setup: (w) => dampDirt(w, FLOWER_SEED, 31) },
+  'duck-egg': {
+    ticks: 900,
+    setup: (w) => {
+      fillRect(w, 8, 46, 56, 60, WATER);
+      egg(w, CHICK, 32, 40);
+    },
+  },
+  'frog-spawn': {
+    ticks: 8000,
+    setup: (w) => {
+      // A mud bank on the left, a pond on the right.
+      fillRect(w, 6, 44, 30, 60, MUD);
+      fillRect(w, 31, 54, 58, 60, MUD);
+      run(w, 300);
+      fillRect(w, 34, 46, 56, 53, WATER);
+      run(w, 300);
+      fillRect(w, 18, 30, 30, 30, FLOWER_SEED);
+    },
+  },
+  'turtle-egg': {
+    ticks: 600,
+    setup: (w) => {
+      // Sand warmed by lava under it, the sea lapping at one side.
+      fillRect(w, 4, 56, 60, 61, LAVA);
+      fillRect(w, 4, 36, 60, 55, SAND);
+      run(w, 600);
+      fillRect(w, 44, 30, 56, 33, SALT_WATER);
+      run(w, 60);
+      egg(w, CHICK, 36, 30);
+    },
+  },
+  'penguin-egg': {
+    ticks: 600,
+    setup: (w) => {
+      fillRect(w, 6, 48, 58, 60, SNOW);
+      fillRect(w, 34, 40, 42, 47, ICE);
+      egg(w, CHICK, 28, 40);
+    },
+  },
+  'squirrel-egg': { ticks: 8000, setup: (w) => dampDirt(w, ACORN, 1) },
+  'fish-roe': {
+    ticks: 6000,
+    setup: (w) => {
+      fillRect(w, 8, 40, 56, 60, SALT_WATER);
+      fillRect(w, 24, 20, 40, 20, SEAWEED_SPORE);
+    },
+  },
   'mushroom-spores': {
     ticks: 1500,
     setup: (w) => {
@@ -295,6 +348,11 @@ function dampDirt(w: World, seed: number, n = 9): void {
   fillRect(w, 32 - (n >> 1), 24, 32 + (n >> 1), 24, seed);
 }
 
+/** Drops an egg of a species with its middle at (x, y). */
+function egg(w: World, species: number, x: number, y: number): void {
+  layEgg(w.grid.creatures, species, x, y);
+}
+
 function lavaUnderWater(w: World): void {
   fillRect(w, 8, 50, 56, 60, LAVA);
   fillRect(w, 8, 30, 56, 40, WATER);
@@ -378,6 +436,13 @@ describe('every makeable recipe works in the simulation', () => {
       aether: [LAVA, GLITTER, NECTAR],
       'gold-dust': [STONE, AETHER],
       crystal: [GLASS, AETHER],
+      'chicken-egg': [DIRT, WATER, FLOWER_SEED],
+      'duck-egg': [WATER, CHICKEN_EGG],
+      'frog-spawn': [MUD, WATER, FLOWER_SEED],
+      'turtle-egg': [LAVA, SAND, SALT_WATER, CHICKEN_EGG],
+      'penguin-egg': [SNOW, ICE, CHICKEN_EGG],
+      'squirrel-egg': [DIRT, WATER, ACORN],
+      'fish-roe': [SALT_WATER, SEAWEED_SPORE],
     };
     const starting = new Set(['sand', 'water', 'dirt', 'snow', 'lava', 'grass-seeds']);
     for (const d of makeable) {

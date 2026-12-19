@@ -1,11 +1,13 @@
 import { emptyCell, FLAG_FLOW_LEFT, type Grid } from './grid';
 import { EMPTY, START_TEMP, WALL } from './materials';
 import type { World } from './step';
+import { eraseCreatures, MAX_CREATURES, removeCreature } from '../creatures/store';
 
 /**
  * Paints a soft round brush of the given radius centred on (x, y), in cells.
  * Pouring (material > 0) fills each empty cell under the brush with chance `spray`
- * and never overwrites anything; erasing (material = EMPTY) empties every cell under it.
+ * and never overwrites anything; erasing (material = EMPTY) empties every cell under it
+ * and takes away any egg or animal there.
  * A radius of 1 is a single cell. Returns the number of cells changed.
  */
 export function paintDisc(
@@ -25,6 +27,7 @@ export function paintDisc(
   const r2 = r * r;
   const reach = Math.ceil(r) - 1;
   let changed = 0;
+  if (material === EMPTY) changed += eraseCreatures(g.creatures, x, y, r);
   for (let py = cy - reach; py <= cy + reach; py++) {
     if (py < 0 || py >= size) continue;
     const dy = py - cy;
@@ -105,6 +108,12 @@ export function dissolveStep(w: World, p: number): number {
     const t = type[i];
     if (t === EMPTY || t === WALL) continue;
     if (p >= 1 || rng.chance(p)) emptyCell(g, i);
+    else left++;
+  }
+  const c = g.creatures;
+  for (let k = 0; k < MAX_CREATURES; k++) {
+    if (c.species[k] === 0) continue;
+    if (p >= 1 || rng.chance(p)) removeCreature(c, k);
     else left++;
   }
   return left;

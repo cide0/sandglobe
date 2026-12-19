@@ -1,0 +1,344 @@
+import { describe, expect, it } from 'vitest';
+import {
+  ADULT,
+  BABY,
+  CHICK,
+  DUCK,
+  EGG,
+  FISH,
+  PENGUIN,
+  SQUIRREL,
+  TURTLE,
+} from '../src/creatures/species';
+import {
+  creatureCount,
+  layEgg,
+  S_ACT,
+  S_DIZZY,
+  S_DYING,
+  S_SWIM,
+  S_TUMBLE,
+  S_WALK,
+  S_IDLE,
+  spawnCreature,
+  type Creatures,
+} from '../src/creatures/store';
+import { DYING_TICKS, GROW_TICKS, HATCH_TICKS } from '../src/creatures/update';
+import { dissolveStep, paintDisc, placeCell } from '../src/sim/brush';
+import { idx } from '../src/sim/grid';
+import { DIRT, LAVA, SALT_WATER, SAND, SEAWEED, SNOW, WATER, WOOD } from '../src/sim/materials';
+import { GRAVITY } from '../src/sim/motion';
+import { decodeGlobe, encodeGlobe } from '../src/sim/snapshot';
+import { setWorldGravity, step, type World } from '../src/sim/step';
+import { turnContents } from '../src/sim/turn';
+import { count, fillRect, floorY, run, world } from './helpers';
+
+/** Every egg and animal is inside the ball, its body clear of the glass. */
+function allInside(w: World): boolean {
+  const c = w.grid.creatures;
+  for (let k = 0; k < c.species.length; k++) {
+    if (c.species[k] === 0) continue;
+    const i = idx(w.grid, Math.round(c.x[k]), Math.round(c.y[k]));
+    if (w.grid.mask[i] === 0) return false;
+  }
+  return true;
+}
+
+function firstSlot(c: Creatures): number {
+  return c.species.findIndex((s) => s !== 0);
+}
+
+/** A flat dirt floor, so animals have room to walk. */
+function floor(w: World): void {
+  fillRect(w, 4, 50, 60, 61, DIRT);
+}
+
+describe('eggs', () => {
+  it('fall, come to rest, and hatch 5 seconds after they are laid', () => {
+    const w = world();
+    floor(w);
+    const k = layEgg(w.grid.creatures, CHICK, 32, 20);
+    const c = w.grid.creatures;
+    run(w, HATCH_TICKS - 1);
+    expect(c.stage[k]).toBe(EGG);
+    expect(Math.round(c.y[k])).toBe(49); // on the dirt
+    step(w);
+    expect(c.stage[k]).toBe(BABY);
+    expect(c.species[k]).toBe(CHICK);
+  });
+
+  it('hatch whatever they lie in: under water, or buried in sand', () => {
+    const w = world();
+    fillRect(w, 4, 30, 60, 61, WATER);
+    const a = layEgg(w.grid.creatures, DUCK, 20, 40);
+    const b = layEgg(w.grid.creatures, TURTLE, 44, 10);
+    fillRect(w, 40, 2, 48, 20, SAND);
+    run(w, HATCH_TICKS);
+    expect(w.grid.creatures.stage[a]).toBe(BABY);
+    expect(w.grid.creatures.stage[b]).toBe(BABY);
+  });
+
+  it('one press drops one egg, and a full ball takes no more', () => {
+    const w = world();
+    let placed = 0;
+    for (let n = 0; n < 40; n++) if (layEgg(w.grid.creatures, CHICK, 32, 32) >= 0) placed++;
+    expect(placed).toBe(32);
+  });
+});
+
+describe('animals', () => {
+  it('a chick walks about on the ground', () => {
+    const w = world(64, 3);
+    floor(w);
+    const k = spawnCreature(w.grid.creatures, CHICK, BABY, 32, 49, true);
+    const c = w.grid.creatures;
+    const xs = new Set<number>();
+    for (let t = 0; t < 1200; t++) {
+      step(w);
+      xs.add(Math.round(c.x[k]));
+      // On the floor, or a little way up the curve of the glass at its edge.
+      expect(Math.round(c.y[k])).toBeGreaterThanOrEqual(42);
+      expect(Math.round(c.y[k])).toBeLessThanOrEqual(49);
+    }
+    expect(xs.size).toBeGreaterThan(5);
+  });
+
+  it('tumbles in a hard shake and lands safely, dizzy for a moment, then carries on', () => {
+    const w = world(64, 4);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CHICK, ADULT, 32, 49, true);
+    run(w, 30);
+    let tumbled = false;
+    for (let t = 0; t < 40; t++) {
+      // A hard shake, side to side and up.
+      const s = Math.floor(t / 6) % 2 === 0 ? 1 : -1;
+      setWorldGravity(w, 0, GRAVITY, 2.5 * s, -1.2);
+      step(w);
+      if (c.state[k] === S_TUMBLE) tumbled = true;
+      expect(allInside(w)).toBe(true);
+    }
+    expect(tumbled).toBe(true);
+    setWorldGravity(w, 0, GRAVITY);
+    let dizzy = false;
+    for (let t = 0; t < 600; t++) {
+      step(w);
+      if (c.state[k] === S_DIZZY) dizzy = true;
+      expect(allInside(w)).toBe(true);
+    }
+    expect(dizzy).toBe(true);
+    expect(c.species[k]).toBe(CHICK); // alive
+    expect(c.state[k]).not.toBe(S_TUMBLE);
+    expect(c.state[k]).not.toBe(S_DYING);
+    expect(Math.round(c.y[k])).toBeGreaterThan(40); // back on the ground
+  });
+
+  it('dies touching lava, with its animation, and is then gone', () => {
+    const w = world(64, 5);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CHICK, ADULT, 30, 49, true);
+    fillRect(w, 32, 46, 36, 49, LAVA);
+    let dyingAt = -1;
+    for (let t = 0; t < 200 + DYING_TICKS && c.species[k] !== 0; t++) {
+      step(w);
+      if (dyingAt < 0 && c.state[k] === S_DYING) dyingAt = t;
+    }
+    expect(dyingAt).toBeGreaterThanOrEqual(0);
+    expect(c.species[k]).toBe(0);
+  });
+
+  it('runs away from fire it sees coming', () => {
+    const w = world(64, 6);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CHICK, ADULT, 32, 49, true);
+    run(w, 2);
+    fillRect(w, 40, 48, 42, 49, LAVA);
+    run(w, 40);
+    expect(c.state[k]).not.toBe(S_DYING);
+    expect(c.x[k]).toBeLessThan(31);
+  });
+
+  it('digs out of sand poured over it', () => {
+    const w = world(64, 7);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CHICK, ADULT, 32, 49, true);
+    fillRect(w, 26, 38, 38, 49, SAND);
+    run(w, 200);
+    const sandTop = (() => {
+      for (let y = 0; y < 64; y++)
+        if (w.grid.type[idx(w.grid, Math.round(c.x[k]), y)] === SAND) return y;
+      return 64;
+    })();
+    expect(c.species[k]).toBe(CHICK);
+    expect(Math.round(c.y[k])).toBeLessThan(sandTop);
+  });
+
+  it('a duck floats on the surface; a fish stays in the water', () => {
+    const w = world(64, 8);
+    fillRect(w, 4, 36, 60, 61, WATER);
+    const c = w.grid.creatures;
+    const duck = spawnCreature(c, DUCK, ADULT, 30, 50, true);
+    const fish = spawnCreature(c, FISH, ADULT, 34, 50, true);
+    run(w, 600);
+    expect(c.state[duck]).toBe(S_SWIM);
+    expect(Math.round(c.y[duck])).toBeLessThanOrEqual(38); // up at the top
+    expect(Math.round(c.y[duck])).toBeGreaterThanOrEqual(35);
+    for (let t = 0; t < 600; t++) {
+      step(w);
+      expect(c.wet[fish]).toBeGreaterThan(0);
+    }
+  });
+
+  it('a fish on dry land flops back to the water', () => {
+    const w = world(64, 9);
+    fillRect(w, 4, 50, 60, 61, SAND);
+    fillRect(w, 4, 44, 26, 49, WATER);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, FISH, ADULT, 44, 49, true);
+    let wet = false;
+    for (let t = 0; t < 1500 && !wet; t++) {
+      step(w);
+      wet = c.wet[k] > 0;
+    }
+    expect(wet).toBe(true);
+  });
+
+  it('penguins take the cold; a chick shut in snow freezes', () => {
+    const w = world(64, 10);
+    const c = w.grid.creatures;
+    const penguin = spawnCreature(c, PENGUIN, ADULT, 24, 40, true);
+    const chick = spawnCreature(c, CHICK, ADULT, 40, 40, true);
+    // A ball packed full of snow: no digging out of this one.
+    fillRect(w, 0, 0, 63, 63, SNOW);
+    run(w, 1200);
+    expect(c.species[penguin]).toBe(PENGUIN);
+    expect(c.species[chick]).toBe(0);
+  });
+
+  it('a squirrel climbs a tree trunk', () => {
+    const w = world(64, 18);
+    floor(w);
+    fillRect(w, 40, 30, 41, 49, WOOD);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, SQUIRREL, ADULT, 30, 49, true);
+    let highest = 49;
+    for (let t = 0; t < 3000; t++) {
+      step(w);
+      if (c.state[k] === S_WALK || c.state[k] === S_IDLE) c.facing[k] = c.x[k] < 40 ? 1 : -1;
+      highest = Math.min(highest, Math.round(c.y[k]));
+    }
+    expect(highest).toBeLessThan(40);
+  });
+
+  it('a penguin belly-slides on snow', () => {
+    // (And on ice, but ice melts in a ball at room temperature.)
+    const w = world(64, 19);
+    fillRect(w, 4, 50, 60, 61, SNOW);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, PENGUIN, ADULT, 32, 49, true);
+    let fastest = 0;
+    for (let t = 0; t < 3000; t++) {
+      step(w);
+      if (c.state[k] === S_ACT) fastest = Math.max(fastest, Math.abs(c.vx[k]));
+    }
+    expect(fastest).toBeGreaterThan(0.5);
+  });
+
+  it('a duck dives for seaweed and eats it', () => {
+    const w = world(64, 20);
+    fillRect(w, 4, 30, 60, 61, SALT_WATER);
+    const g = w.grid;
+    for (let y = 48; y < 60; y++) placeCell(g, idx(g, 32, y), SEAWEED, 1);
+    const c = w.grid.creatures;
+    spawnCreature(c, DUCK, ADULT, 32, 31, true);
+    run(w, 4000);
+    expect(count(g, SEAWEED)).toBeLessThan(12);
+  });
+
+  it('babies grow up', () => {
+    const w = world(64, 11);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, SQUIRREL, BABY, 32, 49, true);
+    run(w, GROW_TICKS + 2);
+    expect(c.stage[k]).toBe(ADULT);
+  });
+
+  it('hens lay eggs, and two adults together sometimes have a baby', () => {
+    const w = world(64, 12);
+    floor(w);
+    const c = w.grid.creatures;
+    spawnCreature(c, CHICK, ADULT, 20, 49, true);
+    spawnCreature(c, TURTLE, ADULT, 36, 49, true);
+    spawnCreature(c, TURTLE, ADULT, 42, 49, false);
+    run(w, 24000);
+    const chicks = c.species.filter((s) => s === CHICK).length;
+    const turtles = c.species.filter((s) => s === TURTLE).length;
+    expect(chicks).toBeGreaterThan(1);
+    expect(turtles).toBeGreaterThan(2);
+  }, 30000);
+});
+
+describe('animals and the rest of the globe', () => {
+  it('turning the globe carries them round', () => {
+    const w = world(64, 13);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, TURTLE, ADULT, 32, 56, true);
+    for (let t = 0; t < 20; t++) turnContents(w.grid, w.rings, Math.PI / 40);
+    // A quarter turn of the glass (clockwise), 85 % of it carried: from the bottom
+    // round to the left side.
+    expect(c.x[k]).toBeLessThan(14);
+    expect(c.y[k]).toBeGreaterThan(30);
+    expect(c.state[k]).toBe(S_TUMBLE);
+  });
+
+  it('the eraser takes them away, and Clear empties the ball of them', () => {
+    const w = world(64, 14);
+    const c = w.grid.creatures;
+    const a = spawnCreature(c, CHICK, ADULT, 20, 40, true);
+    spawnCreature(c, CHICK, ADULT, 44, 40, true);
+    layEgg(c, DUCK, 32, 20);
+    paintDisc(w, 20, 37, 3, 0, 1);
+    expect(c.species[a]).toBe(0);
+    expect(creatureCount(c)).toBe(2);
+    dissolveStep(w, 1);
+    expect(creatureCount(c)).toBe(0);
+  });
+
+  it('are saved and loaded with the globe', () => {
+    const w = world(64, 15);
+    floor(w);
+    const c = w.grid.creatures;
+    spawnCreature(c, SQUIRREL, ADULT, 20, 49, false);
+    const e = layEgg(c, PENGUIN, 40, 30);
+    run(w, 100);
+    const ageBefore = c.age[e];
+    const bytes = encodeGlobe(w.grid);
+    const w2 = world(64, 16);
+    expect(decodeGlobe(w2.grid, bytes, w2.rng)).toBe(true);
+    const c2 = w2.grid.creatures;
+    expect(creatureCount(c2)).toBe(2);
+    const s = firstSlot(c2);
+    expect(c2.species[s]).toBe(SQUIRREL);
+    expect(c2.facing[s]).toBe(-1);
+    expect(c2.x[s]).toBeCloseTo(c.x[0], 0);
+    const egg = c2.species.findIndex((x) => x === PENGUIN);
+    expect(c2.stage[egg]).toBe(EGG);
+    expect(c2.age[egg]).toBe(ageBefore);
+  });
+
+  it('leave a globe without animals playing out exactly as before', () => {
+    // The animals draw on their own random numbers.
+    const a = world(64, 17);
+    const b = world(64, 17);
+    fillRect(a, 20, 10, 40, 20, SAND);
+    fillRect(b, 20, 10, 40, 20, SAND);
+    spawnCreature(b.grid.creatures, CHICK, ADULT, 32, floorY(b.grid, 32) - 1, true);
+    run(a, 200);
+    run(b, 200);
+    expect(Array.from(b.grid.type)).toEqual(Array.from(a.grid.type));
+  });
+});

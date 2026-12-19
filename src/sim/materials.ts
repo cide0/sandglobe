@@ -145,6 +145,15 @@ export const MUSHROOM_CAP = 57;
 /** Wilted or frozen leaves and petals: loose and light, they fall and drift. */
 export const DRY_LEAVES = 58;
 
+// Eggs (M7). Never grid cells: pouring one drops an egg creature (src/creatures/).
+export const CHICKEN_EGG = 59;
+export const DUCK_EGG = 60;
+export const FROG_SPAWN = 61;
+export const TURTLE_EGG = 62;
+export const PENGUIN_EGG = 63;
+export const SQUIRREL_EGG = 64;
+export const FISH_ROE = 65;
+
 /** "Never": a threshold no temperature reaches. */
 const NEVER_HOT = 32000;
 const NEVER_COLD = -32000;
@@ -191,6 +200,13 @@ function liquid(e: Omit<Entry, 'family'>): Entry {
 /** A grown plant part: anchored (static), never in the palette. */
 function part(e: Omit<Entry, 'family' | 'density' | 'hidden'>): Entry {
   return { conduct: 0.1, ...e, family: 'static', density: 10000, hidden: true };
+}
+/**
+ * An egg: in the palette like a material, but pouring it drops one egg creature
+ * (src/creatures/), so no cell is ever made of it. Its palette is the swatch.
+ */
+function egg(id: number, name: string, palette: string[]): Entry {
+  return { id, name, family: 'powder', density: 100, palette };
 }
 function gas(e: Omit<Entry, 'family' | 'density'>): Entry {
   return { conduct: 0.2, ...e, family: 'gas', density: 1 };
@@ -767,6 +783,13 @@ const ENTRIES: Entry[] = [
     igniteAt: 150,
     burnLife: 15,
   }),
+  egg(CHICKEN_EGG, 'chicken egg', ['#f2e8d4', '#ffffff', '#d8c8a8']),
+  egg(DUCK_EGG, 'duck egg', ['#dfeee6', '#f6fbf8', '#b8d4c4']),
+  egg(FROG_SPAWN, 'frog spawn', ['#cfe6d0', '#3a4a3a', '#f0faf0']),
+  egg(TURTLE_EGG, 'turtle egg', ['#f2ead8', '#fffaf0', '#d4c4a0']),
+  egg(PENGUIN_EGG, 'penguin egg', ['#e6eef4', '#ffffff', '#bccbd8']),
+  egg(SQUIRREL_EGG, 'squirrel egg', ['#c8946a', '#e8b88e', '#a07450']),
+  egg(FISH_ROE, 'fish roe', ['#f4a46a', '#ffd0a0', '#d87a3a']),
 ];
 
 export const MATERIALS: readonly Material[] = ENTRIES.map((e) => ({ ...BASE, ...e }));

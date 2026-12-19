@@ -13,6 +13,7 @@ Sandglobe is a front-end-only, pixel-art "falling sand" toy: a glass ball you fi
 | `npm run typecheck` | `tsc --noEmit`                                                   |
 | `npm run format`    | Prettier                                                         |
 | `npm run icons`     | Regenerate every icon in `public/` from `scripts/make-icons.mjs` |
+| `npm run sprites`   | Regenerate the animal sprites in `public/sprites/`               |
 
 Add `?debug` to the URL for the fps / tick time / cell count overlay (it also exposes `window.sandglobe` for tests), and `?unlockAll` to unlock everything without touching the save. Progress lives in localStorage under `sandglobe.save`.
 

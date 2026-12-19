@@ -1,5 +1,12 @@
 import {
   ACID,
+  CHICKEN_EGG,
+  DUCK_EGG,
+  FISH_ROE,
+  FROG_SPAWN,
+  PENGUIN_EGG,
+  SQUIRREL_EGG,
+  TURTLE_EGG,
   ACORN,
   BERRY_SEED,
   CACTUS_SEED,
@@ -64,8 +71,8 @@ export interface Discovery {
   /** Its id in the material table, once it exists in the simulation. */
   readonly material?: number;
   /**
-   * Its recipe needs something the simulation does not do yet (animals hatch in M7),
-   * so it cannot be made by playing.
+   * Its recipe needs something the simulation does not do yet, so it cannot be made
+   * by playing (none today: kept for items added ahead of what makes them).
    */
   readonly later?: boolean;
   /** Colours for its swatch in the book (the material table's palette once it has one). */
@@ -387,7 +394,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'chicken-egg',
-    later: true,
+    material: CHICKEN_EGG,
     name: 'Chicken egg',
     kind: 'egg',
     tier: 2,
@@ -493,7 +500,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'duck-egg',
-    later: true,
+    material: DUCK_EGG,
     name: 'Duck egg',
     kind: 'egg',
     tier: 3,
@@ -506,7 +513,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'frog-spawn',
-    later: true,
+    material: FROG_SPAWN,
     name: 'Frog spawn',
     kind: 'egg',
     tier: 3,
@@ -638,7 +645,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'turtle-egg',
-    later: true,
+    material: TURTLE_EGG,
     name: 'Turtle egg',
     kind: 'egg',
     tier: 4,
@@ -651,7 +658,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'penguin-egg',
-    later: true,
+    material: PENGUIN_EGG,
     name: 'Penguin egg',
     kind: 'egg',
     tier: 4,
@@ -664,7 +671,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'squirrel-egg',
-    later: true,
+    material: SQUIRREL_EGG,
     name: 'Squirrel egg',
     kind: 'egg',
     tier: 4,
@@ -677,11 +684,11 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'fish-roe',
-    later: true,
+    material: FISH_ROE,
     name: 'Fish roe',
     kind: 'egg',
     tier: 4,
-    from: ['seaweed-spores'],
+    from: ['seaweed-spores', 'salt-water'],
     colors: ['#f4a46a', '#e88a4a', '#ffc08a'],
     recipe: 'Seaweed grows.',
     hint: 'An underwater garden attracts swimmers.',

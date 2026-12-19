@@ -1,5 +1,6 @@
 import { EMPTY, WALL } from './materials';
 import { createPlants, resetPlants, type Plants } from './plantTable';
+import { createCreatures, resetCreatures, type Creatures } from '../creatures/store';
 
 /** Room temperature in °C; the glass slowly pulls the ball back towards it. */
 export const ROOM_TEMP = 20;
@@ -51,6 +52,8 @@ export interface Grid {
   readonly aux: Uint32Array;
   /** The plants growing in the ball, indexed by the plant id in aux. */
   readonly plants: Plants;
+  /** The eggs and animals in the ball (not cells: see creatures/store.ts). */
+  readonly creatures: Creatures;
 }
 
 /** Ball radius for a grid size: a 4-cell margin is left for the glass rim. */
@@ -98,6 +101,7 @@ export function createGrid(size: number): Grid {
     rowMax,
     aux: new Uint32Array(n),
     plants: createPlants(),
+    creatures: createCreatures(),
   };
   clearGrid(grid);
   return grid;
@@ -115,6 +119,7 @@ export function clearGrid(g: Grid): void {
   g.flags.fill(0);
   g.aux.fill(0);
   resetPlants(g.plants);
+  resetCreatures(g.creatures);
 }
 
 /** Resets one cell to empty, room-temperature air. */

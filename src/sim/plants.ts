@@ -4,6 +4,10 @@ import { FLAG_GROWN_EVEN, FLAG_GROWN_ODD, type Grid } from './grid';
 import {
   ACORN,
   AETHER,
+  CHICKEN_EGG,
+  FISH_ROE,
+  FROG_SPAWN,
+  SQUIRREL_EGG,
   ASH,
   BERRIES,
   BERRY_SEED,
@@ -153,6 +157,10 @@ const HOT_SAND = 45;
 const COLD_DIRT = 5;
 /** Plant passes without water before leaves wilt (about 20 s). */
 export const DROUGHT = 600;
+/** This many flowers in bloom at once invite a chicken (the chicken egg recipe). */
+const MEADOW = 10;
+/** How close mud and water must be to a new flower for frogs (cells). */
+const POND_REACH = 6;
 /** Plant passes Aether's boost lasts (about 10 s). */
 const BOOST = 300;
 /** A shake push (cells per tick²) past this starts knocking fruit loose. */
@@ -346,6 +354,7 @@ function beginPass(): void {
 
 function endPass(): void {
   const p = P;
+  let blooming = 0;
   for (let id = 1; id < MAX_PLANTS; id++) {
     const st = p.state[id];
     if (st === PLANT_FREE) continue;
@@ -365,13 +374,39 @@ function endPass(): void {
         reportCreated(EV, WOOD, p.lastCell[id]);
         reportCreated(EV, LEAVES, p.lastCell[id]);
       }
+      // A full-grown oak is a home for squirrels; grown seaweed draws fish.
+      if (sp === SP_OAK) reportCreated(EV, SQUIRREL_EGG, p.lastCell[id]);
+      if (sp === SP_SEAWEED) reportCreated(EV, FISH_ROE, p.lastCell[id]);
+      // Flowers on the edge of a mud pond: frogs.
+      if (sp === SP_FLOWER && nearBoth(p.lastCell[id], MUD, WATER, POND_REACH))
+        reportCreated(EV, FROG_SPAWN, p.lastCell[id]);
     }
+    if (sp === SP_FLOWER && p.state[id] === PLANT_MATURE && ++blooming === MEADOW)
+      reportCreated(EV, CHICKEN_EGG, p.lastCell[id]);
     // Flowers do not come back from a drought: they wither and their seeds carry on.
     if (sp === SP_FLOWER && p.dry[id] > DROUGHT) p.state[id] = PLANT_DEAD;
   }
 }
 
 // ---- small helpers ----
+
+/** True if both materials are within `reach` cells (a square) of cell i. */
+function nearBoth(i: number, a: number, b: number, reach: number): boolean {
+  const type = G.type;
+  const x0 = i % size;
+  const y0 = (i / size) | 0;
+  let hasA = false;
+  let hasB = false;
+  for (let y = Math.max(0, y0 - reach); y <= Math.min(size - 1, y0 + reach); y++) {
+    for (let x = Math.max(0, x0 - reach); x <= Math.min(size - 1, x0 + reach); x++) {
+      const t = type[y * size + x];
+      if (t === a) hasA = true;
+      else if (t === b) hasB = true;
+      if (hasA && hasB) return true;
+    }
+  }
+  return false;
+}
 
 function canGrow(t: number, sp: number): boolean {
   if (sp === SP_SEAWEED) return t === SALT_WATER;

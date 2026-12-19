@@ -1,0 +1,938 @@
+// Draws the animal sprite sheets and writes them into public/sprites/ as PNGs:
+// one sheet per species (chick.png, duck.png, ...) and effects.png (ghost, sleep "z",
+// dizzy star). Run with `npm run sprites`. No dependencies beyond Node itself.
+//
+// Every frame is 8 x 8 art pixels, facing right; the game mirrors it to face left.
+// A species sheet is 5 frames wide and 3 rows high (40 x 24 px):
+//   row 0, the adult:  idle, walk 1, walk 2, act, sleep
+//   row 1, the baby:   idle, walk 1, walk 2, act, sleep
+//   row 2, the egg:    whole, cracked
+// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop.
+// The animal stands on the bottom row, its body centred on column 4 (see
+// src/creatures/species.ts for each body's size, which the art matches).
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { deflateSync } from 'node:zlib';
+
+const F = 8;
+const COLS = 5;
+
+/** Shared colours: one letter each. '.' is transparent. */
+const COLORS = {
+  k: '#241a1e', // outline, cracks
+  e: '#141018', // eye
+  w: '#f6f2e8', // white
+  W: '#d2cabc', // white in shadow
+  y: '#f8d84a', // chick yellow
+  Y: '#d8a030', // darker yellow
+  o: '#f08a28', // beak and feet
+  r: '#d83a34', // comb
+  g: '#6ab84a', // green
+  G: '#3e7e30', // dark green
+  l: '#b4dc7c', // pale green
+  b: '#a8703c', // squirrel brown
+  B: '#7a4a26', // dark brown (tail)
+  c: '#e0bc8e', // tan belly
+  n: '#283048', // penguin black
+  N: '#7a849a', // penguin chick grey
+  s: '#8ac8ec', // fish light
+  S: '#3a80c4', // fish
+  m: '#2e6a8e', // mallard teal
+  // Egg colours, set per species below.
+  E: '#f2e8d4',
+  H: '#ffffff',
+  D: '#d8c8a8',
+};
+
+const EGG = [
+  ['........', '........', '...EE...', '..EHEE..', '..EEEE..', '..EEED..', '..EEDD..', '...DD...'],
+  ['........', '........', '...EE...', '..EHEE..', '..kEkE..', '..EkED..', '..EEDD..', '...DD...'],
+];
+
+const SPECIES = {
+  chick: {
+    egg: { E: '#f2e8d4', H: '#ffffff', D: '#d8c8a8' },
+    adult: [
+      [
+        '........',
+        '........',
+        '....rr..',
+        '...wwweo',
+        'w..wwww.',
+        'wwwwwww.',
+        '.wwWWw..',
+        '..o..o..',
+      ],
+      [
+        '........',
+        '........',
+        '....rr..',
+        '...wwweo',
+        'w..wwww.',
+        'wwwwwww.',
+        '.wwWWw..',
+        '.o...o..',
+      ],
+      [
+        '........',
+        '........',
+        '....rr..',
+        '...wwweo',
+        'w..wwww.',
+        'wwwwwww.',
+        '.wwWWw..',
+        '...oo...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        'w.......',
+        'wwwww.r.',
+        '.wwWwwwe',
+        '..o.o.wo',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '....rr..',
+        '...wwwWo',
+        'w..wwww.',
+        'wwwwwww.',
+        '.wWWWWw.',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '...yyeo.',
+        '.yyyyy..',
+        '.yyYy...',
+        '..o.o...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '...yyeo.',
+        '.yyyyy..',
+        '.yyYy...',
+        '.o..o...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '...yyeo.',
+        '.yyyyy..',
+        '.yyYy...',
+        '..oo....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.y.yy...',
+        '.yyyyeo.',
+        '..o.o...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '...yyYo.',
+        '.yyyyy..',
+        '.yyYy...',
+      ],
+    ],
+  },
+  duck: {
+    egg: { E: '#dfeee6', H: '#f6fbf8', D: '#b8d4c4' },
+    adult: [
+      [
+        '........',
+        '........',
+        '.....mm.',
+        '.....meo',
+        'w....w..',
+        'wwwwwww.',
+        '.WwwwW..',
+        '..o.o...',
+      ],
+      [
+        '........',
+        '........',
+        '.....mm.',
+        '.....meo',
+        'w....w..',
+        'wwwwwww.',
+        '.WwwwW..',
+        '.o...o..',
+      ],
+      [
+        '........',
+        '........',
+        '.....mm.',
+        '.....meo',
+        'w....w..',
+        'wwwwwww.',
+        '.WwwwW..',
+        '...oo...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '..w.....',
+        '..ww....',
+        '.wwwwww.',
+        '...WWmm.',
+        '.....mo.',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '....mm..',
+        'w..wmww.',
+        'wwwwwww.',
+        '.WWWWW..',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '....yy..',
+        '....yeo.',
+        '.y.yyy..',
+        '.yyyyy..',
+        '..o.o...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '....yy..',
+        '....yeo.',
+        '.y.yyy..',
+        '.yyyyy..',
+        '.o...o..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '....yy..',
+        '....yeo.',
+        '.y.yyy..',
+        '.yyyyy..',
+        '...oo...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..y.....',
+        '..yyy...',
+        '..yYyyy.',
+        '....yeo.',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '....yy..',
+        '.y.yyYo.',
+        '.yyyyy..',
+        '..YYy...',
+      ],
+    ],
+  },
+  frog: {
+    egg: { E: '#cfe6d0', H: '#f0faf0', D: '#3a4a3a' },
+    eggArt: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..E.EE..',
+        '.EDEEDE.',
+        '.EEDHEE.',
+        '..EEDE..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..E.EE..',
+        '.EkEEkE.',
+        '.EEDkEE.',
+        '..EkDE..',
+      ],
+    ],
+    adult: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....ge.',
+        '..ggggg.',
+        '.gGGggl.',
+        '.gg.lg..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....ge.',
+        '..ggggg.',
+        '.gGGggl.',
+        '.g..lgg.',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....ge.',
+        '..ggggg.',
+        '.gGGggl.',
+        '.gg..lg.',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '......ge',
+        '....gggg',
+        '..gGGgl.',
+        '.gg.....',
+        'g.......',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....gG.',
+        '..ggggg.',
+        '.gGGggl.',
+        '.gg.lg..',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....e..',
+        '...ggg..',
+        '...g.g..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....e..',
+        '...ggg..',
+        '..g..g..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....e..',
+        '...ggg..',
+        '...gg...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '......e.',
+        '....ggg.',
+        '...gg...',
+        '..g.....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.....G..',
+        '...ggg..',
+        '...g.g..',
+      ],
+    ],
+  },
+  turtle: {
+    egg: { E: '#f2ead8', H: '#fffaf0', D: '#d4c4a0' },
+    adult: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..GgG...',
+        '.GgGgG..',
+        'GGGGGGle',
+        '.l...l..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..GgG...',
+        '.GgGgG..',
+        'GGGGGGle',
+        'l....l..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..GgG...',
+        '.GgGgG..',
+        'GGGGGGle',
+        '..l.l...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '..GgG...',
+        '.GgGgG..',
+        'GGGGGG..',
+        '.l...lle',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..GgG...',
+        '.GgGgG..',
+        'GGGGGG..',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..Gg....',
+        '.GGGle..',
+        '.l.l....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..Gg....',
+        '.GGGle..',
+        'l..l....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..Gg....',
+        '.GGGle..',
+        '..ll....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..Gg....',
+        '.GGG....',
+        '.l.lle..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..Gg....',
+        '.GGG....',
+      ],
+    ],
+  },
+  penguin: {
+    egg: { E: '#e6eef4', H: '#ffffff', D: '#bccbd8' },
+    adult: [
+      [
+        '........',
+        '...nnn..',
+        '..nnnweo',
+        '..nnww..',
+        '.nnnww..',
+        '.nnnww..',
+        '..nnww..',
+        '..o..o..',
+      ],
+      [
+        '........',
+        '...nnn..',
+        '..nnnweo',
+        '..nnww..',
+        '.nnnww..',
+        '.nnnww..',
+        '..nnww..',
+        '.o...o..',
+      ],
+      [
+        '........',
+        '...nnn..',
+        '..nnnweo',
+        '..nnww..',
+        '.nnnww..',
+        '.nnnww..',
+        '..nnww..',
+        '...oo...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..nnnnn.',
+        '.nnnnnwe',
+        'owwwwwwo',
+      ],
+      [
+        '........',
+        '...nnn..',
+        '..nnnwno',
+        '..nnww..',
+        '.nnnww..',
+        '.nnnww..',
+        '..nnww..',
+        '..o..o..',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '...NN...',
+        '..NNweo.',
+        '..NNww..',
+        '..NNww..',
+        '...o.o..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '...NN...',
+        '..NNweo.',
+        '..NNww..',
+        '..NNww..',
+        '..o..o..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '...NN...',
+        '..NNweo.',
+        '..NNww..',
+        '..NNww..',
+        '...oo...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '..NNNNwe',
+        '..wwwwwo',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '...NN...',
+        '..NNwNo.',
+        '..NNww..',
+        '..NNww..',
+        '...o.o..',
+      ],
+    ],
+  },
+  squirrel: {
+    egg: { E: '#c8946a', H: '#e8b88e', D: '#a07450' },
+    adult: [
+      [
+        '........',
+        '.BB.....',
+        'BBBB.bb.',
+        'BBB.bbbe',
+        '.BB.bbc.',
+        '..BBbbc.',
+        '..bbbcc.',
+        '...b.b..',
+      ],
+      [
+        '........',
+        '.BB.....',
+        'BBBB.bb.',
+        'BBB.bbbe',
+        '.BB.bbc.',
+        '..BBbbc.',
+        '..bbbcc.',
+        '..b...b.',
+      ],
+      [
+        '........',
+        '.BB.....',
+        'BBBB.bb.',
+        'BBB.bbbe',
+        '.BB.bbc.',
+        '..BBbbc.',
+        '..bbbcc.',
+        '....bb..',
+      ],
+      [
+        '.....bb.',
+        '....bbe.',
+        '..B.bbc.',
+        '.BB.bbc.',
+        'BB..bbc.',
+        'BB..bb..',
+        '.BB.bb..',
+        '..BBb.b.',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '.BBBB...',
+        'BBbbbb..',
+        'BBbbbbb.',
+        '.BBbcc..',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        'B..bb...',
+        'BB.bbe..',
+        '.Bbbc...',
+        '..b.b...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        'B..bb...',
+        'BB.bbe..',
+        '.Bbbc...',
+        '.b...b..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        'B..bb...',
+        'BB.bbe..',
+        '.Bbbc...',
+        '...bb...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '....be..',
+        '..B.bc..',
+        '.BB.bc..',
+        '.B..bc..',
+        '..BBb...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.BBbb...',
+        'BBbbbb..',
+        '.Bbcc...',
+      ],
+    ],
+  },
+  fish: {
+    egg: { E: '#f4a46a', H: '#ffd0a0', D: '#d87a3a' },
+    eggArt: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '...E.E..',
+        '..EHEDE.',
+        '.EDEEE..',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '...E.E..',
+        '..EkEDE.',
+        '.EDkEE..',
+      ],
+    ],
+    adult: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S..ss...',
+        'SSssse..',
+        'S..sS...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.S.ss...',
+        'SSssse..',
+        '.S.sS...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S..ss...',
+        '.Sssse..',
+        'S..sS...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '...s....',
+        '..sse...',
+        '..ss....',
+        '...S....',
+        '..S.S...',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S..ss...',
+        'SSssss..',
+        'S..sS...',
+      ],
+    ],
+    baby: [
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S.sse...',
+        '.Sss....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '.Ssse...',
+        'S.ss....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S.sse...',
+        'S.ss....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '...e....',
+        '...s....',
+        '..S.....',
+      ],
+      [
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        '........',
+        'S.sss...',
+        '.Sss....',
+      ],
+    ],
+  },
+};
+
+const EFFECTS = [
+  // A ghost that floats up when an animal dies.
+  ['..www...', '.wwwww..', '.wkwkw..', '.wwwww..', '.wwwww..', '.wwwww..', '.w.w.w..', '........'],
+  // Sleep "z".
+  ['........', '........', '........', '........', 'wwww....', '..w.....', '.w......', 'wwww....'],
+  // A dizzy star.
+  ['........', '........', '........', '........', '........', '.y......', 'yYy.....', '.y......'],
+];
+
+function hex(c) {
+  const v = parseInt(c.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+
+function check(art, name) {
+  if (art.length !== F || art.some((row) => row.length !== F))
+    throw new Error(`${name}: every frame is ${F} x ${F}`);
+}
+
+/** Draws frames (each 8 rows of 8 letters) into an RGBA sheet `cols` frames wide. */
+function sheet(rows, cols, colors, name) {
+  const w = cols * F;
+  const h = rows.length * F;
+  const buf = Buffer.alloc(w * h * 4);
+  rows.forEach((frames, row) => {
+    frames.forEach((art, col) => {
+      check(art, `${name} row ${row} frame ${col}`);
+      for (let y = 0; y < F; y++) {
+        for (let x = 0; x < F; x++) {
+          const ch = art[y][x];
+          if (ch === '.') continue;
+          const c = colors[ch];
+          if (!c) throw new Error(`${name}: unknown colour '${ch}'`);
+          const o = ((row * F + y) * w + col * F + x) * 4;
+          const [r, g, b] = hex(c);
+          buf[o] = r;
+          buf[o + 1] = g;
+          buf[o + 2] = b;
+          buf[o + 3] = 255;
+        }
+      }
+    });
+  });
+  return png(w, h, buf);
+}
+
+const CRC_TABLE = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (const b of buf) c = CRC_TABLE[(c ^ b) & 255] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function chunk(type, data) {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type, 'ascii'), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+}
+function png(w, h, rgba) {
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 6; // RGBA
+  const raw = Buffer.alloc(h * (w * 4 + 1));
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 4 + 1)] = 0;
+    rgba.copy(raw, y * (w * 4 + 1) + 1, y * w * 4, (y + 1) * w * 4);
+  }
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', ihdr),
+    chunk('IDAT', deflateSync(raw, { level: 9 })),
+    chunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
+const out = new URL('../public/sprites/', import.meta.url);
+mkdirSync(out, { recursive: true });
+for (const [name, s] of Object.entries(SPECIES)) {
+  const colors = { ...COLORS, ...s.egg };
+  const rows = [s.adult, s.baby, s.eggArt ?? EGG];
+  writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name));
+}
+writeFileSync(new URL('effects.png', out), sheet([EFFECTS], EFFECTS.length, COLORS, 'effects'));
+console.log(`Wrote ${Object.keys(SPECIES).length + 1} sprite sheets to public/sprites/`);

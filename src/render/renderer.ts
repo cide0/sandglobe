@@ -17,6 +17,7 @@ import {
 import { aetherIndex, aetherTable } from './aether';
 import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
+import { drawCreatures, type SpriteAtlas } from './sprites';
 
 const SHADES = 4;
 /** Liquid shades by depth (see Material.palette): the surface, just below, body, depths. */
@@ -90,6 +91,8 @@ export class Renderer {
   /** Aether's shimmer, round the colour wheel and back. */
   private readonly aether: Uint32Array;
   private readonly sparkle = packHex(COLORS.highlight);
+  /** The animals' sprites, once loaded (until then animals are not drawn). */
+  private sprites: SpriteAtlas | null = null;
 
   private scale = 1;
   private dpr = 1;
@@ -308,7 +311,13 @@ export class Renderer {
         out[o] = u !== 0 ? u : tb[o];
       }
     }
+    if (this.sprites) drawCreatures(out, side, left, this.grid, tf, this.sprites, tick);
     this.ctx.putImageData(this.image, 0, 0);
+  }
+
+  /** Starts drawing the eggs and animals with these sprites. */
+  setSprites(atlas: SpriteAtlas): void {
+    this.sprites = atlas;
   }
 
   /**
