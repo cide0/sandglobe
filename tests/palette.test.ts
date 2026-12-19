@@ -2,18 +2,19 @@ import { describe, expect, it } from 'vitest';
 import { paletteSlots } from '../src/progress/palette';
 import { Progress } from '../src/progress/progress';
 import { DISCOVERIES, isMakeable, isPlayable } from '../src/progress/recipes';
+import { MATERIALS } from '../src/sim/materials';
 
 describe('palette', () => {
   it('starts with the 6 starting materials and the locked things within reach', () => {
     const p = new Progress(null);
     const slots = paletteSlots(p, 'discovery');
     expect(slots.filter((s) => s.kind === 'material').map((s) => s.key)).toEqual([
-      'sand',
-      'water',
       'dirt',
-      'snow',
-      'lava',
       'grass-seeds',
+      'lava',
+      'sand',
+      'snow',
+      'water',
     ]);
     expect(slots.filter((s) => s.kind === 'locked').map((s) => s.key)).toEqual([
       'steam',
@@ -61,5 +62,20 @@ describe('palette', () => {
     const slots = paletteSlots(p, 'sandbox');
     expect(slots.length).toBe(DISCOVERIES.filter(isPlayable).length);
     expect(slots.every((s) => s.kind === 'material' && !s.fresh)).toBe(true);
+  });
+
+  it('keeps the materials in alphabetical order, with the "?" slots after them', () => {
+    const p = new Progress(null);
+    for (const d of DISCOVERIES.slice(0, 20)) p.merge([d.key]);
+    for (const mode of ['discovery', 'sandbox'] as const) {
+      const slots = paletteSlots(p, mode);
+      const names = slots.flatMap((s) =>
+        s.kind === 'material' ? [MATERIALS[s.material].name] : [],
+      );
+      expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')));
+      const firstLocked = slots.findIndex((s) => s.kind === 'locked');
+      if (firstLocked >= 0)
+        expect(slots.slice(firstLocked).every((s) => s.kind === 'locked')).toBe(true);
+    }
   });
 });

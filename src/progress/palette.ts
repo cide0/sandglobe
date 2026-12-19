@@ -1,3 +1,4 @@
+import { MATERIALS } from '../sim/materials';
 import { DISCOVERIES, isMakeable, isPlayable } from './recipes';
 import type { Mode } from './save';
 
@@ -13,9 +14,10 @@ export interface PaletteProgress {
 }
 
 /**
- * The palette for a mode. Discovery: every discovered item that can be poured, then a
- * locked slot for each item within reach (all its ingredients found) that can be
- * made by playing (see isMakeable), so the "?" slots are always the next things to try. The Discovery
+ * The palette for a mode, its materials in alphabetical order by name.
+ * Discovery: every discovered item that can be poured, then a locked slot for each
+ * item within reach (all its ingredients found) that can be made by playing (see
+ * isMakeable), so the "?" slots are always the next things to try. The Discovery
  * book lists the rest. Sandbox: everything that can be poured, nothing locked.
  */
 export function paletteSlots(p: PaletteProgress, mode: Mode): Slot[] {
@@ -31,6 +33,11 @@ export function paletteSlots(p: PaletteProgress, mode: Mode): Slot[] {
       });
     }
   }
+  slots.sort((a, b) =>
+    a.kind === 'material' && b.kind === 'material'
+      ? MATERIALS[a.material].name.localeCompare(MATERIALS[b.material].name, 'en')
+      : 0,
+  );
   if (mode === 'discovery') {
     for (const d of DISCOVERIES) {
       if (!isMakeable(d) || p.has(d.key) || !d.from.every((k) => p.has(k))) continue;
