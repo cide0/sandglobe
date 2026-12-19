@@ -284,6 +284,20 @@ export class Renderer {
     return [r.left + r.width / 2, r.top + r.height / 2];
   }
 
+  /** The centre of grid cell (x, y) on screen, in client pixels (the contents are never turned). */
+  cellToClient(x: number, y: number): [number, number] {
+    const r = this.canvas.getBoundingClientRect();
+    return [
+      r.left + ((x + 0.5 - this.layout.cx) / this.side + 0.5) * r.width,
+      r.top + ((y + 0.5 - this.layout.cy) / this.side + 0.5) * r.height,
+    ];
+  }
+
+  /** The size of one art pixel on screen, in CSS pixels. */
+  artPixel(): number {
+    return this.canvas.getBoundingClientRect().width / this.side;
+  }
+
   /**
    * A client position in the upright globe's art pixels, through the globe as drawn:
    * shifted by the shake and turned by `rotation`. With rotation 0 these are the

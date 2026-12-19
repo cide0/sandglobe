@@ -172,3 +172,96 @@ export function motionIcon(): SVGSVGElement {
     { o: '#7fb2d6', s: '#4a6a8a', l: '#d7eefb', m: '#d7eefb' },
   );
 }
+
+/** A locked palette slot: a dark swatch with a "?". */
+export function lockedSwatch(): SVGSVGElement {
+  const svg = pixelIcon(
+    [
+      'dddddddd',
+      'dddqqddd',
+      'ddqddqdd',
+      'dddddqdd',
+      'ddddqddd',
+      'dddqdddd',
+      'dddddddd',
+      'dddqdddd',
+    ],
+    { d: '#1f2b47', q: '#7f9cc4' },
+  );
+  svg.classList.remove('icon');
+  svg.classList.add('swatch', 'locked');
+  return svg;
+}
+
+/** A swatch from a list of colours, for discoveries the globe cannot make yet (the book). */
+export function colorSwatch(
+  colors: readonly string[],
+  seed: number,
+  pixels = 8,
+): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = pixels;
+  c.height = pixels;
+  c.className = 'swatch';
+  c.setAttribute('aria-hidden', 'true');
+  const ctx = c.getContext('2d')!;
+  const rng = new Rng(seed * 7919 + 1);
+  for (let y = 0; y < pixels; y++) {
+    for (let x = 0; x < pixels; x++) {
+      ctx.fillStyle = colors[rng.int(colors.length)];
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+  return c;
+}
+
+export function bookIcon(): SVGSVGElement {
+  // An open book: the left page, mirrored for the right.
+  const left = [
+    '........',
+    '........',
+    '........',
+    '.ooooooo',
+    'oppppppo',
+    'opllllpo',
+    'oppppppo',
+    'oplllppo',
+    'oppppppo',
+    'opllllpo',
+    'oppppppo',
+    'oppppppo',
+    'oooooooo',
+    '.......s',
+    '........',
+    '........',
+  ];
+  return pixelIcon(
+    left.map((r) => r + [...r].reverse().join('')),
+    { o: INK, p: '#e6d3a8', l: '#a08860', s: '#e98aa2' },
+  );
+}
+
+export function menuIcon(): SVGSVGElement {
+  // A gear.
+  return pixelIcon(
+    [
+      '................',
+      '.......oo.......',
+      '...oo.oggo.oo...',
+      '...ogoggggoggo..',
+      '....oggggggo....',
+      '..ooggooooggoo..',
+      '.ogggo....ogggo.',
+      '..oggo....oggo..',
+      '..oggo....oggo..',
+      '.ogggo....ogggo.',
+      '..ooggooooggoo..',
+      '....oggggggo....',
+      '...ogoggggoggo..',
+      '...oo.oggo.oo...',
+      '.......oo.......',
+      '................',
+    ],
+    { o: INK, g: '#9fb4cf' },
+  );
+}

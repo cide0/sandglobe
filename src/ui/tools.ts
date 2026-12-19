@@ -1,10 +1,7 @@
-import { EMPTY, SAND, WATER } from '../sim/materials';
+import { EMPTY, SAND } from '../sim/materials';
 
 /** Brush radii in cells (1 is a single cell). */
 export const BRUSH_SIZES = [1, 3, 6, 10] as const;
-
-/** Materials in the palette, in order. M4 replaces this with the discovered set. */
-export const PALETTE: readonly number[] = [SAND, WATER];
 
 /** What the pointer does: which material it pours, or whether it erases, and how wide. */
 export interface ToolState {
@@ -14,7 +11,7 @@ export interface ToolState {
 }
 
 export function createToolState(): ToolState {
-  return { material: PALETTE[0], erasing: false, brushIndex: 2 };
+  return { material: SAND, erasing: false, brushIndex: 2 };
 }
 
 export function brushRadius(s: ToolState): number {

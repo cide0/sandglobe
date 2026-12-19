@@ -12,18 +12,18 @@ const SHIMMER_CHANCE = 0.04;
  * sideways (perpendicular to "down") up to `dispersion` cells. Each cell keeps flowing
  * the same way until it is blocked (FLAG_FLOW_LEFT means towards sideB, which is left
  * when gravity points down), which levels a pool out quickly.
- * Viscosity is the chance the cell skips its move this tick.
+ * Viscosity is the chance a resting cell skips its slide or spread this tick: a thick
+ * liquid still falls freely, but oozes once it lands.
  */
 export function updateLiquid(g: Grid, rng: Rng, m: Gravity, d: Down, i: number, t: number): void {
-  const viscosity = VISCOSITY[t];
-  if (viscosity > 0 && rng.chance(viscosity)) return;
-
   const moved = move(g, rng, m, d, i, t);
   if (moved >= 0) {
     shimmer(g, rng, moved);
     return;
   }
   if (moved !== FALL_BLOCKED) return;
+  const viscosity = VISCOSITY[t];
+  if (viscosity > 0 && rng.chance(viscosity)) return;
 
   const type = g.type;
   const flags = g.flags;

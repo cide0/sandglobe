@@ -32,6 +32,13 @@ export const EMPTY = 0;
 export const WALL = 1;
 export const SAND = 2;
 export const WATER = 3;
+export const DIRT = 4;
+export const SNOW = 5;
+export const LAVA = 6;
+export const GRASS_SEED = 7;
+export const STONE = 8;
+export const MUD = 9;
+export const STEAM = 10;
 
 const BASE = { friction: 0, viscosity: 0, dispersion: 0 } as const;
 
@@ -56,7 +63,76 @@ export const MATERIALS: readonly Material[] = [
     dispersion: 5,
     palette: ['#7cb8f0', '#4b91e4', '#3577d6', '#2a62bb'],
   },
+  {
+    ...BASE,
+    id: DIRT,
+    name: 'dirt',
+    family: 'powder',
+    density: 140,
+    friction: 0.45,
+    palette: ['#7a5232', '#6a4529', '#8a5f3a', '#5c3b22'],
+  },
+  {
+    // Light enough to float on water; it piles steeply.
+    ...BASE,
+    id: SNOW,
+    name: 'snow',
+    family: 'powder',
+    density: 50,
+    friction: 0.7,
+    palette: ['#f4fbff', '#e3eef8', '#ffffff', '#d2e2f0'],
+  },
+  {
+    ...BASE,
+    id: LAVA,
+    name: 'lava',
+    family: 'liquid',
+    density: 250,
+    viscosity: 0.8,
+    dispersion: 2,
+    palette: ['#ffe27a', '#ffa236', '#ec5f1f', '#b8361a'],
+  },
+  {
+    ...BASE,
+    id: GRASS_SEED,
+    name: 'grass seeds',
+    family: 'powder',
+    density: 110,
+    friction: 0.3,
+    palette: ['#9bc45a', '#c9b46a', '#7ea544', '#b39a52'],
+  },
+  {
+    // Chunky: high friction, so it heaps instead of flowing. Clumps come in M5.
+    ...BASE,
+    id: STONE,
+    name: 'stone',
+    family: 'powder',
+    density: 250,
+    friction: 0.8,
+    palette: ['#8a8f99', '#767b86', '#9ca1aa', '#666a74'],
+  },
+  {
+    ...BASE,
+    id: MUD,
+    name: 'mud',
+    family: 'powder',
+    density: 180,
+    friction: 0.6,
+    palette: ['#5a3f2a', '#4c3423', '#664a32', '#3f2b1d'],
+  },
+  {
+    // Rises and drifts, then condenses back into water (see behaviours/gas.ts).
+    ...BASE,
+    id: STEAM,
+    name: 'steam',
+    family: 'gas',
+    density: 1,
+    palette: ['#c7d6e6', '#b3c4d6', '#d9e4ef', '#a4b6ca'],
+  },
 ];
+
+/** Number of materials; ids run from 0 to MATERIAL_COUNT - 1. */
+export const MATERIAL_COUNT = MATERIALS.length;
 
 /*
  * Flat lookup tables built from MATERIALS, indexed by material id, for the hot loops:

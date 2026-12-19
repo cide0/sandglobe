@@ -184,6 +184,388 @@ body {
   white-space: nowrap;
 }
 
+/* Top row: the Discovery / Sandbox switch, then the book and the menu. */
+.top-row {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.modes {
+  flex: 1;
+  display: flex;
+  min-width: 0;
+}
+
+.modes .tool {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  box-shadow: none;
+}
+
+.modes .tool + .tool {
+  border-left-width: 0;
+}
+
+.modes .tool .label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.top-row > .tool {
+  min-height: 44px;
+}
+
+.top-row > .tool .icon {
+  width: 24px;
+  height: 24px;
+}
+
+/* Material swatches: a dot on new ones until first used; locked "?" slots. */
+.tool.material {
+  position: relative;
+}
+
+.tool.fresh::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  background: #ffd34d;
+  border: 2px solid var(--shadow);
+}
+
+.tool.locked {
+  color: #7f9cc4;
+  background: #141d33;
+  border-style: dashed;
+}
+
+.tool.arriving .swatch {
+  visibility: hidden;
+}
+
+.bounce {
+  animation: bounce 420ms ease-out;
+}
+
+@keyframes bounce {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  35% {
+    transform: translateY(-6px);
+  }
+  65% {
+    transform: translateY(2px);
+  }
+}
+
+/* The hint bubble for a locked slot. */
+.hint {
+  position: fixed;
+  z-index: 3;
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  max-width: min(320px, calc(100vw - 16px));
+  padding: 10px 12px;
+  color: var(--text);
+  background: #1b2742;
+  border: 2px solid var(--selected);
+  box-shadow: 0 3px 0 var(--shadow);
+}
+
+.hint[hidden] {
+  display: none;
+}
+
+.hint .swatch {
+  flex: none;
+}
+
+.hint p {
+  margin: 4px 0 0;
+  font-size: 14px;
+  line-height: 1.35;
+}
+
+.hint .hint-extra {
+  color: #ffd34d;
+}
+
+/* Unlock animation: sparkles and the flying swatch above everything. */
+.fx {
+  position: fixed;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.fx-flash,
+.fx-sparkle,
+.fx-flyer {
+  position: absolute;
+}
+
+.fx-flash {
+  background: #ffffff;
+}
+
+.fx-flyer .swatch {
+  width: 100%;
+  height: 100%;
+  border: 2px solid var(--shadow);
+}
+
+.banner,
+.notice {
+  position: fixed;
+  z-index: 5;
+  top: max(8px, env(safe-area-inset-top));
+  left: 50%;
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 0;
+  padding: 8px 14px;
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text);
+  background: #24345a;
+  border: 2px solid var(--selected);
+  box-shadow: 0 3px 0 var(--shadow);
+  pointer-events: none;
+}
+
+.banner {
+  transform: translate(-50%, calc(-100% - 24px));
+  transition: transform 260ms ease-out;
+}
+
+.banner.down {
+  transform: translate(-50%, 0);
+}
+
+.banner .swatch {
+  width: 28px;
+  height: 28px;
+  border: 2px solid var(--shadow);
+}
+
+.notice {
+  transform: translateX(-50%);
+  max-width: calc(100vw - 16px);
+  font-size: 13px;
+  font-weight: 400;
+}
+
+/* Sheets: the Discovery book and the menu. */
+.sheet {
+  width: min(560px, calc(100vw - 16px));
+  max-height: calc(100dvh - 16px);
+  padding: 0;
+  color: var(--text);
+  background: #141d33;
+  border: 2px solid var(--line);
+  box-shadow: 0 4px 0 var(--shadow);
+}
+
+.sheet[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.sheet::backdrop {
+  background: rgb(10 14 26 / 70%);
+}
+
+.sheet header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 8px 8px 16px;
+  border-bottom: 2px solid var(--line);
+}
+
+.sheet h2 {
+  margin: 0;
+  font-size: 18px;
+}
+
+.sheet .close {
+  min-width: 44px;
+  min-height: 44px;
+  font-size: 18px;
+}
+
+.sheet-body {
+  overflow-y: auto;
+  padding: 4px 16px 16px;
+  overscroll-behavior: contain;
+  user-select: text;
+}
+
+.sheet h3 {
+  margin: 16px 0 8px;
+  font-size: 14px;
+  color: #9fd0ee;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.sheet p {
+  margin: 4px 0;
+  font-size: 14px;
+  line-height: 1.4;
+}
+
+.book-count {
+  margin-top: 12px !important;
+  font-weight: 600;
+}
+
+.book-tier ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.book-entry {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 8px 0;
+  border-top: 1px solid #1f2b47;
+}
+
+.book-entry > .swatch {
+  flex: none;
+  border: 2px solid var(--shadow);
+}
+
+.book-entry strong {
+  font-size: 15px;
+}
+
+.book-entry.locked {
+  color: #9fb4cf;
+}
+
+.book-recipe {
+  color: #9fd0ee;
+}
+
+.book-date,
+.book-soon {
+  font-size: 12px !important;
+  color: #7f9cc4;
+}
+
+.menu-note {
+  margin-top: 12px !important;
+  padding: 8px 10px;
+  color: #ffd34d;
+  border: 2px dashed #6b5a1f;
+}
+
+.backup-code {
+  display: block;
+  margin: 8px 0;
+  padding: 10px;
+  font:
+    600 min(18px, 4.4vw) / 1.2 ui-monospace,
+    monospace;
+  letter-spacing: 0.02em;
+  text-align: center;
+  white-space: nowrap;
+  color: var(--selected);
+  background: #0f1424;
+  border: 2px solid var(--line);
+  user-select: all;
+}
+
+.menu-buttons {
+  display: flex;
+  gap: 8px;
+}
+
+.sheet button.wide {
+  flex: 1;
+  min-height: 44px;
+  padding: 8px 12px;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  background: #1b2742;
+  border: 2px solid var(--line);
+  box-shadow: 0 2px 0 var(--shadow);
+  cursor: pointer;
+}
+
+.sheet button.wide:active {
+  transform: translateY(2px);
+  box-shadow: none;
+}
+
+.sheet button.wide:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.sheet section > button.wide {
+  width: 100%;
+  margin-top: 8px;
+}
+
+.sheet button.danger {
+  border-color: #8a3a3a;
+}
+
+.sheet button.danger.armed {
+  color: #ffffff;
+  background: #8a3a3a;
+}
+
+.sheet label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 14px;
+}
+
+.sheet input {
+  min-height: 44px;
+  padding: 8px 10px;
+  font:
+    16px ui-monospace,
+    monospace;
+  color: var(--text);
+  background: #0f1424;
+  border: 2px solid var(--line);
+  border-radius: 0;
+}
+
+.sheet input:focus-visible {
+  outline: 2px solid var(--selected);
+}
+
+.menu-status {
+  min-height: 1.4em;
+  color: #9fd0ee;
+}
+
+.menu-status.error {
+  color: #ff8a7a;
+}
+
 @media (orientation: landscape) {
   #app {
     flex-direction: row;
@@ -207,6 +589,24 @@ body {
   .tool-row {
     display: grid;
     grid-template-columns: repeat(2, 56px);
+  }
+
+  .top-row {
+    display: grid;
+    grid-template-columns: repeat(2, 56px);
+  }
+
+  .modes {
+    grid-column: 1 / -1;
+  }
+
+  .modes .tool {
+    padding-left: 1px;
+    padding-right: 1px;
+  }
+
+  .modes .tool .label {
+    font-size: 11px;
   }
 
   .current {

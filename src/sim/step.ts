@@ -1,8 +1,11 @@
 import { createGrid, FLAG_UPDATED, type Grid } from './grid';
-import { FAMILY, FAMILY_LIQUID, FAMILY_POWDER, WALL } from './materials';
+import { createEvents, type SimEvents } from './events';
+import { FAMILY, FAMILY_GAS, FAMILY_LIQUID, FAMILY_POWDER, WALL } from './materials';
 import { createGravity, DIR_X, DIR_Y, setGravity, type Gravity } from './motion';
+import { updateGas } from './behaviours/gas';
 import { updateLiquid } from './behaviours/liquid';
 import { updatePowder } from './behaviours/powder';
+import { react } from './reactions';
 import { createRings, type Rings } from './turn';
 import { createWaves, stepWaves, type Waves } from './waves';
 import { Rng } from '../util/rng';
@@ -17,6 +20,8 @@ export interface World {
   readonly rings: Rings;
   /** The flow of each liquid body between neighbouring columns (see waves.ts). */
   readonly waves: Waves;
+  /** What the sim made this tick, for discoveries (read and cleared by the app). */
+  readonly events: SimEvents;
   tick: number;
   /** Horizontal scan direction, alternated every tick when gravity has no sideways part. */
   scanLeftToRight: boolean;
@@ -30,6 +35,7 @@ export function createWorld(size: number, seed: number): World {
     gravity: createGravity(size),
     rings: createRings(grid),
     waves: createWaves(size),
+    events: createEvents(),
     tick: 0,
     scanLeftToRight: true,
   };
@@ -85,15 +91,17 @@ export function step(w: World): void {
       if (t <= WALL || (flags[i] & FLAG_UPDATED) !== 0) continue; // empty, wall or already moved
       flags[i] |= FLAG_UPDATED;
       const family = FAMILY[t];
-      if (family !== FAMILY_POWDER && family !== FAMILY_LIQUID) continue;
       if (family === FAMILY_POWDER) {
         const d = powderFarChance > 0 && rng.float() < powderFarChance ? powderFar : powderNear;
         updatePowder(g, rng, m, d, i, t);
-      } else {
+      } else if (family === FAMILY_LIQUID) {
         const d = farChance > 0 && rng.float() < farChance ? far : near;
         updateLiquid(g, rng, m, d, i, t);
+      } else if (family === FAMILY_GAS) {
+        updateGas(g, rng, near, i);
       }
     }
   }
   stepWaves(g, w.waves, m, w.scanLeftToRight);
+  react(g, rng, w.events, w.tick);
 }

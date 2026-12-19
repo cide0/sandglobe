@@ -6,7 +6,11 @@ import { Ball } from './sim/ball';
 import { dissolveStep } from './sim/brush';
 import { createWorld, setWorldGravity, step } from './sim/step';
 import { turnContents } from './sim/turn';
+import { Progress } from './progress/progress';
+import { openStorage } from './progress/save';
+import { drainCreated } from './sim/events';
 import { DebugOverlay } from './ui/debug';
+import { DiscoveryGame } from './ui/discovery';
 import { Toolbar } from './ui/toolbar';
 import { createToolState } from './ui/tools';
 import { Rng } from './util/rng';
@@ -22,6 +26,7 @@ const app = document.getElementById('app')!;
 const stage = document.getElementById('stage')!;
 const canvas = document.getElementById('globe') as HTMLCanvasElement;
 
+const params = new URLSearchParams(location.search);
 const world = createWorld(GRID_SIZE, (Math.random() * 2 ** 32) >>> 0);
 const renderer = new Renderer(canvas, world.grid);
 const tools = createToolState();
@@ -33,7 +38,10 @@ let clearTicksLeft = 0;
 const motion = MotionInput.available()
   ? new MotionInput(ball, (tilt) => (ball.tiltTarget = tilt))
   : null;
-new Toolbar(app, tools, {
+const storage = openStorage();
+const progress = new Progress(storage, params.has('unlockAll'));
+const game = new DiscoveryGame(world, renderer, progress, document.body);
+const toolbar = new Toolbar(app, tools, {
   clear: () => {
     if (clearTicksLeft === 0) clearTicksLeft = CLEAR_TICKS;
   },
@@ -55,6 +63,11 @@ new Toolbar(app, tools, {
         return motion.enable();
       }
     : undefined,
+  picked: (material) => game.picked(material),
+  locked: (key, slot) => game.showHint(key, slot),
+  mode: (mode) => void game.setMode(mode),
+  book: () => game.openBook(),
+  menu: () => game.openMenu(),
 });
 
 let scale = 1;
@@ -65,11 +78,13 @@ new ResizeObserver(fit).observe(stage);
 window.addEventListener('resize', fit);
 fit();
 
-const debug = new URLSearchParams(location.search).has('debug')
+const debug = params.has('debug')
   ? new DebugOverlay(document.body, world.grid, world.gravity, () => scale)
   : null;
-// With ?debug, the world and the ball are reachable from the console for testing.
-if (debug) Object.assign(window, { sandglobe: { world, ball } });
+// With ?debug, the world, the ball and progress are reachable from the console for testing.
+if (debug) Object.assign(window, { sandglobe: { world, ball, progress, game } });
+
+const onCreated = (material: number, cell: number): void => game.created(material, cell);
 
 let accumulator = 0;
 let lastTime = performance.now();
@@ -88,6 +103,7 @@ function frame(now: number): void {
     if (clearTicksLeft > 0) dissolveStep(world, 1 / clearTicksLeft--);
     else pointer.apply(world);
     step(world);
+    drainCreated(world.events, onCreated);
     debug?.recordTick(performance.now() - t0);
     accumulator -= TICK_MS;
     ticks++;
@@ -112,5 +128,21 @@ document.addEventListener('visibilitychange', () => {
   else start();
 });
 
+/** A short note at the top when nothing will be kept after the page closes. */
+function storageNote(): void {
+  if (progress.persistent) return;
+  const note = document.createElement('p');
+  note.className = 'notice';
+  note.setAttribute('role', 'status');
+  note.textContent = progress.unlockAll
+    ? 'Testing: everything unlocked, nothing saved.'
+    : 'This browser isn’t keeping data, so progress won’t be saved.';
+  document.body.append(note);
+  window.setTimeout(() => note.remove(), 6000);
+}
+
 renderer.render(ball.rotation);
-start();
+void game.start(toolbar).then(() => {
+  storageNote();
+  start();
+});
