@@ -10,6 +10,7 @@ import {
   PENGUIN,
   SQUIRREL,
   TURTLE,
+  UNICORN,
 } from '../src/creatures/species';
 import {
   creatureCount,
@@ -17,6 +18,7 @@ import {
   S_ACT,
   S_DIZZY,
   S_DYING,
+  S_FLY,
   S_SWIM,
   S_TUMBLE,
   S_WALK,
@@ -24,10 +26,20 @@ import {
   spawnCreature,
   type Creatures,
 } from '../src/creatures/store';
-import { DYING_TICKS, GROW_TICKS, HATCH_TICKS } from '../src/creatures/update';
+import { DYING_TICKS, GROW_TICKS, HATCH_TICKS, WING_TICKS } from '../src/creatures/update';
 import { dissolveStep, paintDisc, placeCell } from '../src/sim/brush';
-import { idx } from '../src/sim/grid';
-import { DIRT, LAVA, SALT_WATER, SAND, SEAWEED, SNOW, WATER, WOOD } from '../src/sim/materials';
+import { emptyCell, idx } from '../src/sim/grid';
+import {
+  AETHER,
+  DIRT,
+  LAVA,
+  SALT_WATER,
+  SAND,
+  SEAWEED,
+  SNOW,
+  WATER,
+  WOOD,
+} from '../src/sim/materials';
 import { GRAVITY } from '../src/sim/motion';
 import { decodeGlobe, encodeGlobe } from '../src/sim/snapshot';
 import { setWorldGravity, step, type World } from '../src/sim/step';
@@ -337,13 +349,77 @@ describe('animals', () => {
     expect(count(g, SEAWEED)).toBeLessThan(12);
   });
 
-  it('babies grow up', () => {
+  it('babies grow up in 30 seconds', () => {
+    expect(GROW_TICKS).toBe(30 * 60);
     const w = world(64, 11);
     floor(w);
     const c = w.grid.creatures;
     const k = spawnCreature(c, SQUIRREL, BABY, 32, 49, true);
-    run(w, GROW_TICKS + 2);
+    run(w, GROW_TICKS - 10);
+    expect(c.stage[k]).toBe(BABY);
+    run(w, 12);
     expect(c.stage[k]).toBe(ADULT);
+  });
+
+  it('touching Aether, an animal grows wings and flies about every which way, then lands', () => {
+    const w = world(64, 21);
+    floor(w);
+    fillRect(w, 26, 47, 38, 49, AETHER);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CHICK, ADULT, 32, 49, true);
+    step(w);
+    expect(c.state[k]).toBe(S_FLY);
+    expect(c.wings[k]).toBeGreaterThan(0);
+    // Take the Aether away, so it can't land back in it for fresh wings.
+    for (let i = 0; i < w.grid.type.length; i++)
+      if (w.grid.type[i] === AETHER) emptyCell(w.grid, i);
+    let ups = 0;
+    let downs = 0;
+    let lefts = 0;
+    let rights = 0;
+    let highest = 64;
+    for (let t = 0; t < WING_TICKS - 80; t++) {
+      step(w);
+      expect(c.state[k]).toBe(S_FLY);
+      if (c.vy[k] < -0.1) ups++;
+      if (c.vy[k] > 0.1) downs++;
+      if (c.vx[k] < -0.1) lefts++;
+      if (c.vx[k] > 0.1) rights++;
+      highest = Math.min(highest, c.y[k]);
+    }
+    // Well up off the floor, and not just straight up: every direction.
+    expect(highest).toBeLessThan(40);
+    expect(Math.min(ups, downs, lefts, rights)).toBeGreaterThan(5);
+    // The wings wear off and it comes down to walk again.
+    run(w, 400);
+    expect(c.wings[k]).toBe(0);
+    expect(c.state[k]).not.toBe(S_FLY);
+    expect(c.ground[k] === 1 || c.wet[k] > 0).toBe(true);
+    expect(allInside(w)).toBe(true);
+  });
+
+  it('a wiener dog touching Aether turns into a unicorn (a puppy into a foal), with no wings', () => {
+    const w = world(64, 22);
+    floor(w);
+    fillRect(w, 14, 48, 50, 49, AETHER);
+    const c = w.grid.creatures;
+    const a = spawnCreature(c, DOG, ADULT, 22, 47, true);
+    const b = spawnCreature(c, DOG, BABY, 42, 47, false);
+    run(w, 30);
+    expect(c.species[a]).toBe(UNICORN);
+    expect(c.stage[a]).toBe(ADULT);
+    expect(c.species[b]).toBe(UNICORN);
+    expect(c.stage[b]).toBe(BABY);
+    run(w, 600);
+    for (const k of [a, b]) {
+      expect(c.species[k]).toBe(UNICORN);
+      expect(c.wings[k]).toBe(0);
+      expect(c.state[k]).not.toBe(S_FLY);
+    }
+    // A unicorn is saved with the globe.
+    const w2 = world(64, 23);
+    expect(decodeGlobe(w2.grid, encodeGlobe(w.grid), w2.rng)).toBe(true);
+    expect(w2.grid.creatures.species.filter((s) => s === UNICORN).length).toBe(2);
   });
 
   it('hens lay eggs, and two adults together sometimes have a baby', () => {

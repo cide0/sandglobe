@@ -28,6 +28,8 @@ export const S_DIZZY = 6;
 export const S_DYING = 7;
 export const S_FLEE = 8;
 export const S_CLIMB = 9;
+/** On angel wings (after touching Aether): flies about in every direction. */
+export const S_FLY = 10;
 
 export interface Creatures {
   /** Species (species.ts), or 0 for a free slot. */
@@ -53,8 +55,13 @@ export interface Creatures {
   readonly cooldown: Uint16Array;
   /** A squirrel holding an acorn. */
   readonly carry: Uint8Array;
-  /** Ticks left floating, after touching Aether. */
-  readonly float: Uint16Array;
+  /** Ticks left on angel wings, after touching Aether. */
+  readonly wings: Uint16Array;
+  /** Flying: the speed (cells per tick, across and down) it is steering towards. */
+  readonly flyX: Float32Array;
+  readonly flyY: Float32Array;
+  /** Ticks left sparkling (a wiener dog just turned into a unicorn). */
+  readonly magic: Uint16Array;
   /** Ticks spent in deep cold. */
   readonly chill: Uint16Array;
   /** Standing on something this tick. */
@@ -83,7 +90,10 @@ export function createCreatures(): Creatures {
     still: new Uint16Array(n),
     cooldown: new Uint16Array(n),
     carry: new Uint8Array(n),
-    float: new Uint16Array(n),
+    wings: new Uint16Array(n),
+    flyX: new Float32Array(n),
+    flyY: new Float32Array(n),
+    magic: new Uint16Array(n),
     chill: new Uint16Array(n),
     ground: new Uint8Array(n),
     wet: new Uint8Array(n),
@@ -136,7 +146,10 @@ export function spawnCreature(
     c.still[k] = 0;
     c.cooldown[k] = 0;
     c.carry[k] = 0;
-    c.float[k] = 0;
+    c.wings[k] = 0;
+    c.flyX[k] = 0;
+    c.flyY[k] = 0;
+    c.magic[k] = 0;
     c.chill[k] = 0;
     c.ground[k] = 0;
     c.wet[k] = 0;

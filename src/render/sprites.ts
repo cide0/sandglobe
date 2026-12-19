@@ -1,4 +1,4 @@
-import { ADULT, bodyH, bodyW, EGG, SHEETS } from '../creatures/species';
+import { ADULT, AQUATIC, bodyH, bodyW, EGG, SHEETS, UNICORN } from '../creatures/species';
 import {
   MAX_CREATURES,
   S_ACT,
@@ -6,6 +6,7 @@ import {
   S_DIZZY,
   S_DYING,
   S_FLEE,
+  S_FLY,
   S_SLEEP,
   S_SWIM,
   S_TUMBLE,
@@ -54,11 +55,28 @@ const EGG_CRACKED = 11;
 /** Frames in the effects sheet (sheet 0). */
 const GHOST = 0;
 const ZZZ = 1;
+/** The wing's frames, raised (3), level (4) and lowered (5), in the order of a beat. */
+const WING_BEAT = Uint8Array.from([3, 4, 5, 4]);
+/**
+ * Sleep: three small z's rise from its head one after another, each swaying side to
+ * side as it goes, so together they make a wave. Each takes Z_PERIOD ticks to rise
+ * Z_RISE rows; the last Z_FADE ticks it fades out.
+ */
+const Z_PERIOD = 120;
+const Z_RISE = 15;
+const Z_FADE = 24;
+/** Each wing position shows this many ticks; the wings flicker for their last second. */
+const FLAP_TICKS = 4;
+const WING_FLICKER = 60;
 
 const WHITE = packHex('#ffffff');
 const STAR = packHex('#f8d84a');
 const SPARKLE = packHex('#f4fbff');
 const ACORN = packHex('#8a5a2a');
+/** A unicorn's sparkles. */
+const RAINBOW = Uint32Array.from(
+  ['#f58ac4', '#fff4a0', '#6ad0f0', '#a878e8', '#ffffff'].map(packHex),
+);
 
 /** Every frame of every sheet, as packed colours (alpha 0 is see-through). */
 export interface SpriteAtlas {
@@ -220,6 +238,7 @@ export function drawCreatures(
       else if (state === S_SWIM) frame = row + WALK + (((tick >> 4) + k) & 1);
       else if (state === S_ACT || state === S_CLIMB) frame = row + ACT;
       else if (state === S_SLEEP) frame = row + SLEEP;
+      else if (state === S_FLY && AQUATIC[sp]) frame = row + WALK + (((tick >> 3) + k) & 1);
       else if (state === S_TUMBLE) rot = c.spin[k];
       else if (state === S_DYING) {
         const t = c.timer[k];
@@ -256,15 +275,10 @@ export function drawCreatures(
 
     if (stage === EGG || state === S_DYING) continue;
     const top = y - h;
-    if (state === S_DIZZY) {
-      // Two stars circling over its head.
-      const a = tick * 0.15 + k;
-      const sx = Math.round(Math.cos(a) * 3);
-      const sy = Math.round(Math.sin(a));
-      dot(out, side, left, grid, front, x + sx, top - 1 + sy, STAR);
-      dot(out, side, left, grid, front, x - sx, top - 1 - sy, STAR);
-    } else if (state === S_SLEEP) {
-      const lift = (tick >> 5) & 1;
+    const right = c.facing[k] > 0;
+    if (state === S_FLY && (c.wings[k] > WING_FLICKER || ((tick >> 2) & 1) === 0)) {
+      // An angel wing out of its back (the art faces right; its root lands on the body's top row).
+      const beat = WING_BEAT[(((tick / FLAP_TICKS) | 0) + k) & 3];
       blit(
         out,
         side,
@@ -273,18 +287,52 @@ export function drawCreatures(
         front,
         atlas.pixels,
         0,
-        ZZZ,
-        x + 3 * c.facing[k],
-        top + 3 - lift,
+        beat,
+        right ? x - 1 : x + 1,
+        top + 4,
         8,
         0,
-        false,
+        !right,
         false,
         false,
         tick,
       );
     }
-    if (c.float[k] > 0 && ((tick + k * 7) & 3) === 0) {
+    if (state === S_DIZZY) {
+      // Two stars circling over its head.
+      const a = tick * 0.15 + k;
+      const sx = Math.round(Math.cos(a) * 3);
+      const sy = Math.round(Math.sin(a));
+      dot(out, side, left, grid, front, x + sx, top - 1 + sy, STAR);
+      dot(out, side, left, grid, front, x - sx, top - 1 - sy, STAR);
+    } else if (state === S_SLEEP) {
+      for (let j = 0; j < 3; j++) {
+        const p = (tick + k * 37 + j * (Z_PERIOD / 3)) % Z_PERIOD;
+        const rise = ((p * Z_RISE) / Z_PERIOD) | 0;
+        const drift = (rise >> 2) + Math.round(Math.sin(p * 0.1) * 1.5);
+        // The z sits in its frame's bottom left corner, 3 x 4.
+        const zx = right ? x + 1 + drift : x - 3 - drift;
+        blit(
+          out,
+          side,
+          left,
+          grid,
+          front,
+          atlas.pixels,
+          0,
+          ZZZ,
+          zx + 4,
+          top - rise,
+          8,
+          0,
+          false,
+          false,
+          p > Z_PERIOD - Z_FADE,
+          tick,
+        );
+      }
+    }
+    if (c.wings[k] > 0 && ((tick + k * 7) & 3) === 0) {
       const w = bodyW(sp, stage);
       const h2 = Math.imul(tick + k, 0x9e3779b1) >>> 0;
       dot(
@@ -297,6 +345,25 @@ export function drawCreatures(
         y - ((h2 >>> 8) % (h + 1)),
         SPARKLE,
       );
+    }
+    if (sp === UNICORN && (c.magic[k] > 0 || state === S_ACT || ((tick + k * 11) & 31) === 0)) {
+      // Rainbow sparkles: a burst as it changes, a shower as it rears, a twinkle now and then.
+      const w = bodyW(sp, stage);
+      const n = c.magic[k] > 0 ? 3 : 1;
+      for (let j = 0; j < n; j++) {
+        const h2 = Math.imul(tick * 3 + j + k * 101, 0x9e3779b1) >>> 0;
+        const spread = c.magic[k] > 0 ? 4 : 1;
+        dot(
+          out,
+          side,
+          left,
+          grid,
+          front,
+          x - (w >> 1) - spread + (h2 % (w + 2 * spread)),
+          y + 1 - ((h2 >>> 8) % (h + 2 * spread)),
+          RAINBOW[(h2 >>> 20) % RAINBOW.length],
+        );
+      }
     }
     if (c.carry[k] !== 0) {
       dot(

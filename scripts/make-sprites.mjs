@@ -1,6 +1,6 @@
 // Draws the animal sprite sheets and writes them into public/sprites/ as PNGs:
 // one sheet per species (chick.png, duck.png, ...) and effects.png (ghost, sleep "z",
-// dizzy star). Run with `npm run sprites`. No dependencies beyond Node itself.
+// dizzy star, angel wing raised, level and lowered). Run with `npm run sprites`. No dependencies beyond Node itself.
 //
 // Every frame is 8 art pixels high and 8 wide (12 for the long wiener dog: a
 // species can set `width`), facing right; the game mirrors it to face left.
@@ -8,7 +8,7 @@
 //   row 0, the adult:  idle, walk 1, walk 2, act, sleep
 //   row 1, the baby:   idle, walk 1, walk 2, act, sleep
 //   row 2, the egg:    whole, cracked
-// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop, dig.
+// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop, dig, rear up.
 // The animal stands on the bottom row, its body centred on the middle column (see
 // src/creatures/species.ts for each body's size, which the art matches).
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -42,6 +42,14 @@ const COLORS = {
   j: '#6e3018', // wiener dog ears and paws
   q: '#d88a52', // wiener dog belly and muzzle
   v: '#8e4220', // wiener dog back
+  p: '#f58ac4', // unicorn mane pink
+  u: '#a878e8', // unicorn mane purple
+  i: '#6ad0f0', // unicorn mane cyan
+  U: '#9a8cb8', // unicorn hooves
+  a: '#e8e0f4', // unicorn shadow (lilac white)
+  z: '#fff4a0', // unicorn horn
+  Z: '#e0b040', // unicorn horn, darker
+  L: '#a8c8f0', // angel wing feather edges
   // Egg colours, set per species below.
   E: '#f2e8d4',
   H: '#ffffff',
@@ -984,15 +992,138 @@ const SPECIES = {
       ],
     ],
   },
+  // No egg of its own (a wiener dog that touches Aether turns into one): its egg
+  // row is the dog's egg, so the sheet keeps the usual layout.
+  unicorn: {
+    egg: { E: '#f0dcc0', H: '#ffffff', D: '#d4bc98' },
+    width: 12,
+    // 10 x 8: a white horse with a gold horn, a rainbow mane and tail.
+    adult: [
+      [
+        '...........z',
+        '........iwZ.',
+        '.......uwwew',
+        '.pu...pwwwaa',
+        'pi.wwwwwwa..',
+        'i..wwwwwwa..',
+        '...wa...wa..',
+        '...U.U..U.U.',
+      ],
+      [
+        '...........z',
+        '........iwZ.',
+        '.......uwwew',
+        '.pu...pwwwaa',
+        'pi.wwwwwwa..',
+        'i..wwwwwwa..',
+        '..w..a.a..w.',
+        '.U....UU...U',
+      ],
+      [
+        '...........z',
+        '........iwZ.',
+        '.......uwwew',
+        '.pu...pwwwaa',
+        'pi.wwwwwwa..',
+        'i..wwwwwwa..',
+        '....wa.wa...',
+        '....UU.UU...',
+      ],
+      // Rearing up on its hind legs.
+      [
+        '..........z.',
+        '.......iwZ..',
+        '......uwwew.',
+        '.....pwwwaa.',
+        '..p.wwwwwaUU',
+        '.piwwwwwa...',
+        '.i.wwa......',
+        '...U.U......',
+      ],
+      // Lying down asleep, head low, eyes shut.
+      [
+        '............',
+        '............',
+        '............',
+        '...........z',
+        '.........iwZ',
+        '.pu....pwwaw',
+        'pi.wwwwwwwa.',
+        'i.UawwwwwaU.',
+      ],
+    ],
+    // A foal (8 x 7): a big head with a big eye, a short round body on long legs,
+    // a stub of a horn and tufts of rainbow mane and tail.
+    baby: [
+      [
+        '............',
+        '.........wz.',
+        '........pwww',
+        '........iwew',
+        '..p.wwwwuwwa',
+        '.pi.wwwwwwa.',
+        '....wa..wa..',
+        '....UU..UU..',
+      ],
+      [
+        '............',
+        '.........wz.',
+        '........pwww',
+        '........iwew',
+        '..p.wwwwuwwa',
+        '.pi.wwwwwwa.',
+        '...w.a.a.w..',
+        '...U.U.U.U..',
+      ],
+      [
+        '............',
+        '.........wz.',
+        '........pwww',
+        '........iwew',
+        '..p.wwwwuwwa',
+        '.pi.wwwwwwa.',
+        '.....wawa...',
+        '.....UUUU...',
+      ],
+      // Bucking: a little jump with its legs kicked out.
+      [
+        '.........wz.',
+        '........pwww',
+        '........iwew',
+        '..p.wwwwuwwa',
+        '.pi.wwwwwwa.',
+        '...Uwa...awU',
+        '............',
+        '............',
+      ],
+      // Asleep, legs tucked under, head down, eye shut.
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '.........wz.',
+        '........pwww',
+        '.pi.wwwwiwwa',
+        '..UawwwwwaU.',
+      ],
+    ],
+  },
 };
 
 const EFFECTS = [
   // A ghost that floats up when an animal dies.
   ['..www...', '.wwwww..', '.wkwkw..', '.wwwww..', '.wwwww..', '.wwwww..', '.w.w.w..', '........'],
-  // Sleep "z".
-  ['........', '........', '........', '........', 'wwww....', '..w.....', '.w......', 'wwww....'],
+  // A small sleep "z", 3 x 4 (three of them rise over a sleeping animal), in the
+  // bottom left corner of the frame.
+  ['........', '........', '........', '........', 'www.....', '..w.....', '.w......', 'www.....'],
   // A dizzy star.
   ['........', '........', '........', '........', '........', '.y......', 'yYy.....', '.y......'],
+  // An angel wing (after touching Aether), raised, level and lowered, for an animal
+  // facing right: its root is at the bottom right of column 5, row 4-5, on the back.
+  ['L.......', 'wL......', 'wwL.....', 'LwwwL...', '.LwwwwL.', '..LLwL..', '........', '........'],
+  ['........', '........', '........', '.LLLL...', 'LwwwwwL.', '.LwLwL..', '........', '........'],
+  ['........', '........', '........', '........', '...LwL..', '..LwwL..', '.LwwL...', 'LwLL....'],
 ];
 
 function hex(c) {
@@ -1083,5 +1214,8 @@ for (const [name, s] of Object.entries(SPECIES)) {
   const rows = [s.adult, s.baby, s.eggArt ?? EGG].map((r) => r.map((art) => pad(art, fw)));
   writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name, fw));
 }
-writeFileSync(new URL('effects.png', out), sheet([EFFECTS], EFFECTS.length, COLORS, 'effects'));
+// Five frames to a row, like the species sheets.
+const effectRows = [];
+for (let i = 0; i < EFFECTS.length; i += COLS) effectRows.push(EFFECTS.slice(i, i + COLS));
+writeFileSync(new URL('effects.png', out), sheet(effectRows, COLS, COLORS, 'effects'));
 console.log(`Wrote ${Object.keys(SPECIES).length + 1} sprite sheets to public/sprites/`);

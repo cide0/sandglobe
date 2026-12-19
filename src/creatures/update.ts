@@ -69,6 +69,8 @@ import {
   SQUIRREL,
   SWIMS,
   TURTLE,
+  UNICORN,
+  WINGED,
 } from './species';
 import {
   creatureCount,
@@ -79,6 +81,7 @@ import {
   S_DIZZY,
   S_DYING,
   S_FLEE,
+  S_FLY,
   S_IDLE,
   S_SLEEP,
   S_SWIM,
@@ -101,6 +104,9 @@ import {
  * Walking, it steps up 1 or 2 cells, hops over walls up to its hop height, and only
  * tips off slopes steeper than a sand pile.
  *
+ * Touching Aether, an animal grows angel wings and flies about every which way for
+ * WING_TICKS; a wiener dog turns into a unicorn instead.
+ *
  * Eggs tumble like loose things, never break, and hatch HATCH_TICKS after they are
  * laid, whatever they lie in. Babies grow up after GROW_TICKS. Hens lay now and
  * then; two adults of any other kind that spend time together sometimes have a baby.
@@ -113,8 +119,8 @@ import {
 export const HATCH_TICKS = 300;
 /** It shows cracks and wobbles for its last second. */
 export const CRACK_TICKS = 60;
-/** A baby grows up after this long (90 s). */
-export const GROW_TICKS = 5400;
+/** A baby grows up after this long (30 s). */
+export const GROW_TICKS = 1800;
 /** Dying: it flashes, then lies toppled, then its ghost floats up and fades. */
 export const FLASH_TICKS = 30;
 export const TOPPLE_TICKS = 60;
@@ -145,8 +151,18 @@ const CHILL_TICKS = 900;
 /** How far (cells) it sees danger coming, and how long it runs from it. */
 const FLEE_RANGE = 6;
 const FLEE_TICKS = 60;
-/** Floating after touching Aether. */
-const FLOAT_TICKS = 240;
+/** Angel wings last this long after touching Aether (6 s). */
+export const WING_TICKS = 360;
+/** For its last second on wings it glides down (cells per tick), so it lands. */
+const GLIDE_TICKS = 60;
+const GLIDE_SINK = 0.25;
+/** Flying: top speed (cells per tick), how fast it turns to a new heading, and how long it keeps one. */
+const FLY_SPEED = 0.5;
+const FLY_STEER = 0.08;
+const HEADING_MIN = 30;
+const HEADING_SPREAD = 70;
+/** A wiener dog turned unicorn sparkles this long. */
+export const MAGIC_TICKS = 90;
 /** Hens lay every 45 to 90 seconds. */
 const LAY_MIN = 2700;
 const LAY_SPREAD = 2700;
@@ -314,7 +330,21 @@ function animal(k: number, sp: number): void {
     startDying(k);
     return;
   }
-  if (touching(k, AETHER, 1) >= 0) c.float[k] = FLOAT_TICKS;
+  if (c.magic[k] > 0) c.magic[k]--;
+  if (touching(k, AETHER, 1) >= 0) {
+    if (sp === DOG) {
+      becomeUnicorn(k);
+      return;
+    }
+    if (WINGED[sp]) {
+      if (c.wings[k] === 0) takeWing(k);
+      c.wings[k] = WING_TICKS;
+    }
+  }
+  if (c.wings[k] > 0) {
+    fly(k, sub);
+    return;
+  }
   // A chick that wades into water is the first sign of ducks.
   if (sp === CHICK && sub > 0 && (wetType === WATER || wetType === SALT_WATER))
     reportCreated(EV, DUCK_EGG, centreCell(k));
@@ -417,10 +447,6 @@ function animal(k: number, sp: number): void {
   // Steady on its feet: gravity only (a shake strong enough to matter tumbles it).
   let ay = GY;
   if (c.state[k] === S_CLIMB) ay = 0;
-  if (c.float[k] > 0) {
-    c.float[k]--;
-    ay = -0.01;
-  }
   if (sub > 0 && !(sp === DUCK && c.state[k] === S_ACT)) {
     ay = sub > FLOAT_DEPTH[sp] ? -GY * 1.2 : GY * 0.5;
     c.vy[k] *= LIQUID_DRAG;
@@ -571,6 +597,10 @@ function act(k: number, sp: number, sub: number): boolean {
     case DOG:
       c.vx[k] = 0;
       if (t % DIG_EVERY === 0 && !dig(k)) c.timer[k] = 0; // nothing soft left: stop
+      break;
+    case UNICORN:
+      // Rearing up on its hind legs, in a shower of sparkles (see sprites.ts).
+      c.vx[k] = 0;
       break;
   }
   if (t === 0) rest(k);
@@ -745,15 +775,88 @@ function fish(k: number, sub: number): void {
   integrate(k, false, false);
 }
 
+// ---- Aether ----
+
+/** Sprouts angel wings and takes off. */
+function takeWing(k: number): void {
+  const c = C;
+  c.state[k] = S_FLY;
+  c.spin[k] = 0;
+  c.roll[k] = 0;
+  c.still[k] = 0;
+  newHeading(k);
+  // Off the ground at once.
+  if (c.flyY[k] > -0.2) c.flyY[k] = -0.3;
+}
+
+/** Picks a new direction to fly in, any way at all, and how long to keep it. */
+function newHeading(k: number): void {
+  const c = C;
+  const a = RNG.float() * Math.PI * 2;
+  const v = FLY_SPEED * (0.5 + RNG.float() * 0.5);
+  c.flyX[k] = Math.cos(a) * v;
+  c.flyY[k] = Math.sin(a) * v;
+  c.timer[k] = HEADING_MIN + RNG.int(HEADING_SPREAD);
+}
+
+/**
+ * One tick on angel wings: no gravity, it steers towards its heading, picks a new
+ * one every second or so, and turns away from whatever it flies into. A shake
+ * still pushes it about. When the wings are gone it lands and carries on.
+ */
+function fly(k: number, sub: number): void {
+  const c = C;
+  c.state[k] = S_FLY;
+  c.wings[k]--;
+  const left = c.wings[k];
+  if (left === 0) {
+    rest(k);
+    return;
+  }
+  if (c.timer[k] > 0) c.timer[k]--;
+  if (c.timer[k] === 0) newHeading(k);
+  if (c.ground[k] === 1 && c.flyY[k] > 0 && left > GLIDE_TICKS) c.flyY[k] = -c.flyY[k];
+  if (sub > 0 && c.flyY[k] > -0.2) c.flyY[k] = -0.3; // up out of the liquid
+  const ty = left < GLIDE_TICKS ? GLIDE_SINK : c.flyY[k];
+  const vx0 = c.vx[k] + (c.flyX[k] - c.vx[k]) * FLY_STEER + PX;
+  const vy0 = c.vy[k] + (ty - c.vy[k]) * FLY_STEER + PY;
+  c.vx[k] = vx0;
+  c.vy[k] = vy0;
+  integrate(k, false, false);
+  // Turn away from what it ran into.
+  if (hitSide) c.flyX[k] = vx0 > 0 ? -Math.abs(c.flyX[k]) : Math.abs(c.flyX[k]);
+  if (vy0 !== 0 && c.vy[k] === 0) c.flyY[k] = vy0 > 0 ? -Math.abs(c.flyY[k]) : Math.abs(c.flyY[k]);
+  if (c.vx[k] > 0.03) c.facing[k] = 1;
+  else if (c.vx[k] < -0.03) c.facing[k] = -1;
+  c.ground[k] = standing(c.x[k], c.y[k]) ? 1 : 0;
+}
+
+/** A wiener dog touching Aether turns into a unicorn (a puppy into a foal), for good. */
+function becomeUnicorn(k: number): void {
+  const c = C;
+  c.species[k] = UNICORN;
+  setBody(k);
+  // It is taller than the dog: lifted clear if there is room (else it climbs out next tick).
+  for (let up = 0; up <= 3; up++) {
+    if (fits(c.x[k], c.y[k] - up)) {
+      c.y[k] -= up;
+      break;
+    }
+  }
+  c.magic[k] = MAGIC_TICKS;
+  c.wings[k] = 0;
+  c.carry[k] = 0;
+  c.vx[k] = 0;
+  c.spin[k] = 0;
+  c.roll[k] = 0;
+  startAct(k, 60);
+}
+
 /** Knocked about by a shake (and how eggs always move): pushed, bounced, spun. */
 function tumble(k: number, sub: number, isEgg: boolean): void {
   const c = C;
   const ax = GX + PX;
   let ay = GY + PY;
-  if (!isEgg && c.float[k] > 0) {
-    c.float[k]--;
-    ay = PY - 0.01;
-  }
   if (sub > 0) {
     if (isEgg) ay = GY * 0.3 + PY;
     else if (AQUATIC[c.species[k]]) ay = PY;
