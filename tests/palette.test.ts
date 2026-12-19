@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { paletteSlots } from '../src/progress/palette';
 import { Progress } from '../src/progress/progress';
-import { DISCOVERIES, isPlayable } from '../src/progress/recipes';
+import { DISCOVERIES, isMakeable, isPlayable } from '../src/progress/recipes';
 
 describe('palette', () => {
   it('starts with the 6 starting materials and the locked things within reach', () => {
@@ -19,6 +19,10 @@ describe('palette', () => {
       'steam',
       'stone',
       'mud',
+      'ice',
+      'molten-glass',
+      'fire',
+      'sulfur',
     ]);
   });
 
@@ -36,6 +40,17 @@ describe('palette', () => {
     expect(paletteSlots(p, 'discovery').find((s) => s.key === 'stone')).toMatchObject({
       fresh: false,
     });
+  });
+
+  it('never shows a "?" for something that cannot be made by playing yet', () => {
+    const p = new Progress(null, true);
+    p.reset();
+    for (const d of DISCOVERIES) if (d.tier <= 1) p.merge([d.key]);
+    const locked = paletteSlots(p, 'discovery').filter((s) => s.kind === 'locked');
+    expect(locked.map((s) => s.key)).not.toContain('nectar');
+    expect(locked.map((s) => s.key)).not.toContain('chicken-egg');
+    for (const s of locked)
+      expect(isMakeable(DISCOVERIES.find((d) => d.key === s.key)!)).toBe(true);
   });
 
   it('shows everything pourable in Sandbox, with nothing locked and no dots', () => {

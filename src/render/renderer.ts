@@ -1,5 +1,18 @@
 import type { Grid } from '../sim/grid';
-import { EMPTY, FAMILY, FAMILY_LIQUID, MATERIALS, WALL } from '../sim/materials';
+import {
+  EFFECT,
+  EFFECT_AETHER,
+  EFFECT_FLICKER,
+  EFFECT_GLITTER,
+  EFFECT_GLOW,
+  EFFECT_TWINKLE,
+  EMPTY,
+  FAMILY,
+  FAMILY_GAS,
+  FAMILY_LIQUID,
+  MATERIALS,
+  WALL,
+} from '../sim/materials';
 import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
 
@@ -19,6 +32,17 @@ const RIPPLE_GAP = 2;
 const RIPPLE_SPAN = 23;
 const RIPPLE_DASH = 4;
 const RIPPLE_TICKS = 6;
+/** Hot things glow from this temperature, fully at GLOW_FULL (°C). */
+const GLOW_FROM = 300;
+const GLOW_FULL = 1100;
+const GLOW_STEPS = 32;
+/** Aether's colour sweep: this many colours, one cell every AETHER_TICKS ticks. */
+const AETHER_STEPS = 32;
+const AETHER_TICKS = 3;
+const AETHER_SWEEP = ['#8a4ad0', '#d45ac8', '#5ad4e8', '#6a3ab8'];
+/** Twinkle and glitter sparkle rates (out of 256 per cell per few ticks). */
+const TWINKLE = 2;
+const SPARKLE = 10;
 
 /**
  * Draws the globe into a square canvas around the ball's centre, in art pixels: the
@@ -56,6 +80,12 @@ export class Renderer {
   private readonly materialColors: Uint32Array;
   /** How deep in liquid each grid column is at the row being drawn (0 = its surface). */
   private readonly depth: Uint16Array;
+  /** Glow colours (dull red to orange-yellow) and their strength, by heat step. */
+  private readonly glowRgb: Uint8Array;
+  private readonly glowMix: Float32Array;
+  /** Aether's shimmer, round the colour wheel and back. */
+  private readonly aether: Uint32Array;
+  private readonly sparkle = packHex(COLORS.highlight);
 
   private scale = 1;
   private dpr = 1;
@@ -123,6 +153,23 @@ export class Renderer {
     }
 
     this.depth = new Uint16Array(size);
+    this.glowRgb = new Uint8Array(GLOW_STEPS * 3);
+    this.glowMix = new Float32Array(GLOW_STEPS);
+    for (let k = 0; k < GLOW_STEPS; k++) {
+      const f = k / (GLOW_STEPS - 1);
+      // Dull red, then orange, then yellow-white.
+      this.glowRgb[k * 3] = 170 + 85 * f;
+      this.glowRgb[k * 3 + 1] = 30 + 170 * f * f;
+      this.glowRgb[k * 3 + 2] = 20 + 60 * f * f * f;
+      this.glowMix[k] = 0.35 + 0.55 * f;
+    }
+    this.aether = new Uint32Array(AETHER_STEPS);
+    for (let k = 0; k < AETHER_STEPS; k++) {
+      const pos = (k / AETHER_STEPS) * AETHER_SWEEP.length;
+      const a = packHex(AETHER_SWEEP[Math.floor(pos)]);
+      const b = packHex(AETHER_SWEEP[(Math.floor(pos) + 1) % AETHER_SWEEP.length]);
+      this.aether[k] = mix(a, b, pos - Math.floor(pos));
+    }
     this.materialColors = new Uint32Array(MATERIALS.length * SHADES);
     for (const m of MATERIALS) {
       for (let s = 0; s < SHADES; s++) {
@@ -143,7 +190,16 @@ export class Renderer {
       this.turn(this.turnedFront, this.front, rotation);
       this.turnedAt = rotation;
     }
-    const { type, shade, size } = this.grid;
+    const { type, shade, temp, size } = this.grid;
+    const glowRgb = this.glowRgb;
+    const glowMix = this.glowMix;
+    const aether = this.aether;
+    const sparkle = this.sparkle;
+    const salt = Math.imul(tick >> 2, 0x2c1b3c6d);
+    const flickerSalt = Math.imul(tick, 0x632be5ab);
+    const pulse = tick >> 2;
+    const sweep = (tick / AETHER_TICKS) | 0;
+    const cycle = tick >> 3;
     const out = this.out;
     const tb = this.turnedBack;
     const tf = this.turnedFront;
@@ -184,7 +240,16 @@ export class Renderer {
             out[o] = empty[i];
             continue;
           }
-          if (FAMILY[t] === FAMILY_LIQUID) {
+          if (t === WALL) {
+            const u = uf[o];
+            out[o] = u !== 0 ? u : tb[o];
+            continue;
+          }
+          const effect = EFFECT[t];
+          const family = FAMILY[t];
+          const h = Math.imul(i ^ salt, 0x9e3779b1) >>> 24;
+          let c: number;
+          if (family === FAMILY_LIQUID) {
             let s = BODY;
             if (d === 0) s = SURFACE;
             else if (d === 1) s = BELOW;
@@ -193,13 +258,35 @@ export class Renderer {
               const along = (d & 2) === 0 ? gx + drift + d * 7 : gx - drift + d * 7 + RIPPLE_SPAN;
               if (d % RIPPLE_GAP === 0 && along % RIPPLE_SPAN < RIPPLE_DASH) s = BELOW;
             } else if (d >= DARK_AT || (d >= DARK_FROM && ((gx + gy) & 1) === 0)) s = DEPTHS;
-            out[o] = colors[t * SHADES + s];
-            continue;
+            // Lava and molten glass: bright streaks that slide across the glow.
+            if (effect === EFFECT_GLOW && s >= BODY && ((gx * 3 + gy * 5 + pulse) & 31) < 3)
+              s = BELOW;
+            c = colors[t * SHADES + s];
+            if (effect === EFFECT_AETHER && s !== DEPTHS) {
+              c = aether[(gx + (gy >> 1) + sweep) & (AETHER_STEPS - 1)];
+              if (h < SPARKLE) c = sparkle;
+            }
+          } else if (effect === EFFECT_FLICKER) {
+            c = colors[t * SHADES + ((Math.imul(i ^ flickerSalt, 0x9e3779b1) >>> 30) & 3)];
+          } else if (effect === EFFECT_GLITTER) {
+            c = h < SPARKLE ? sparkle : colors[t * SHADES + ((shade[i] + cycle) & (SHADES - 1))];
+          } else {
+            c = colors[t * SHADES + (shade[i] & (SHADES - 1))];
+            if (effect === EFFECT_TWINKLE && h < TWINKLE) c = sparkle;
           }
-          if (t !== WALL) {
-            out[o] = colors[t * SHADES + (shade[i] & (SHADES - 1))];
-            continue;
+          // Anything hot glows, dull red to orange (lava has its own colours).
+          const heat = temp[i];
+          if (heat > GLOW_FROM && effect !== EFFECT_GLOW && family !== FAMILY_GAS) {
+            let k = (((heat - GLOW_FROM) * GLOW_STEPS) / (GLOW_FULL - GLOW_FROM)) | 0;
+            if (k >= GLOW_STEPS) k = GLOW_STEPS - 1;
+            const f = glowMix[k];
+            const r = (c & 0xff) + (glowRgb[k * 3] - (c & 0xff)) * f;
+            const g2 = ((c >> 8) & 0xff) + (glowRgb[k * 3 + 1] - ((c >> 8) & 0xff)) * f;
+            const b = ((c >> 16) & 0xff) + (glowRgb[k * 3 + 2] - ((c >> 16) & 0xff)) * f;
+            c = (0xff000000 | (b << 16) | (g2 << 8) | r) >>> 0;
           }
+          out[o] = c;
+          continue;
         }
         const u = uf[o];
         out[o] = u !== 0 ? u : tb[o];
@@ -311,4 +398,14 @@ export class Renderer {
     const s = Math.sin(rotation);
     return [this.layout.cx + c * dx + s * dy, this.layout.cy - s * dx + c * dy];
   }
+}
+
+/** Mixes two packed colours: f = 0 gives a, 1 gives b. */
+function mix(a: number, b: number, f: number): number {
+  const ch = (shift: number): number => {
+    const x = (a >> shift) & 0xff;
+    const y = (b >> shift) & 0xff;
+    return Math.round(x + (y - x) * f) << shift;
+  };
+  return (0xff000000 | ch(16) | ch(8) | ch(0)) >>> 0;
 }

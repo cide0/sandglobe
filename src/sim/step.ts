@@ -5,6 +5,7 @@ import { createGravity, DIR_X, DIR_Y, setGravity, type Gravity } from './motion'
 import { updateGas } from './behaviours/gas';
 import { updateLiquid } from './behaviours/liquid';
 import { updatePowder } from './behaviours/powder';
+import { stepHeat } from './heat';
 import { react } from './reactions';
 import { createRings, type Rings } from './turn';
 import { createWaves, stepWaves, type Waves } from './waves';
@@ -98,10 +99,11 @@ export function step(w: World): void {
         const d = farChance > 0 && rng.float() < farChance ? far : near;
         updateLiquid(g, rng, m, d, i, t);
       } else if (family === FAMILY_GAS) {
-        updateGas(g, rng, near, i);
+        updateGas(g, rng, w.events, near, i, t);
       }
     }
   }
   stepWaves(g, w.waves, m, w.scanLeftToRight);
   react(g, rng, w.events, w.tick);
+  stepHeat(g, rng, w.events, w.tick);
 }

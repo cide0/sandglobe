@@ -1,4 +1,43 @@
-import { DIRT, GRASS_SEED, LAVA, MUD, SAND, SNOW, STEAM, STONE, WATER } from '../sim/materials';
+import {
+  ACID,
+  AETHER,
+  ASH,
+  BERRIES,
+  BERRY_JUICE,
+  BRICK,
+  CLAY,
+  COAL,
+  CRYSTAL,
+  DIRT,
+  FIRE,
+  GLASS,
+  GLITTER,
+  GOLD_DUST,
+  GRASS_SEED,
+  GRAVEL,
+  GUNPOWDER,
+  HONEY,
+  ICE,
+  LAVA,
+  LEAVES,
+  MOLTEN_GLASS,
+  MUD,
+  NECTAR,
+  OBSIDIAN,
+  OIL,
+  SALT,
+  SALT_WATER,
+  SAND,
+  SLIME,
+  SMOKE,
+  SNOW,
+  STEAM,
+  STONE,
+  SUGAR,
+  SULFUR,
+  WATER,
+  WOOD,
+} from '../sim/materials';
 
 export type Kind = 'material' | 'seed' | 'egg';
 
@@ -17,6 +56,11 @@ export interface Discovery {
   readonly from: readonly string[];
   /** Its id in the material table, once it exists in the simulation. */
   readonly material?: number;
+  /**
+   * Its recipe needs something the simulation does not do yet (plants grow in M6,
+   * animals hatch in M7), so it cannot be made by playing, only poured in Sandbox.
+   */
+  readonly later?: boolean;
   /** Colours for its swatch in the book (the material table's palette once it has one). */
   readonly colors: readonly string[];
   /** How it is first made, shown in the Discovery book once found. */
@@ -139,6 +183,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'ice',
+    material: ICE,
     name: 'Ice',
     kind: 'material',
     tier: 1,
@@ -151,6 +196,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'molten-glass',
+    material: MOLTEN_GLASS,
     name: 'Molten glass',
     kind: 'material',
     tier: 1,
@@ -163,6 +209,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'glass',
+    material: GLASS,
     name: 'Glass',
     kind: 'material',
     tier: 1,
@@ -175,18 +222,20 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'fire',
+    material: FIRE,
     name: 'Fire',
     kind: 'material',
     tier: 1,
     from: ['lava', 'grass-seeds'],
     colors: ['#ffcf4a', '#ff7a2a', '#ff4a2a'],
-    recipe: 'Lava touches grass.',
+    recipe: 'Lava touches grass or grass seeds.',
     hint: 'Something green meets something glowing.',
-    clue: 'Grow grass, then let lava reach it.',
+    clue: 'Pour lava onto grass seeds.',
     description: 'Short-lived and hungry: it spreads to anything that burns.',
   },
   {
     key: 'smoke',
+    material: SMOKE,
     name: 'Smoke',
     kind: 'material',
     tier: 1,
@@ -199,6 +248,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'ash',
+    material: ASH,
     name: 'Ash',
     kind: 'material',
     tier: 1,
@@ -211,6 +261,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'flower-seeds',
+    later: true,
     name: 'Flower seeds',
     kind: 'seed',
     tier: 1,
@@ -225,6 +276,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 2.
   {
     key: 'obsidian',
+    material: OBSIDIAN,
     name: 'Obsidian',
     kind: 'material',
     tier: 2,
@@ -237,6 +289,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'gravel',
+    material: GRAVEL,
     name: 'Gravel',
     kind: 'material',
     tier: 2,
@@ -249,6 +302,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'clay',
+    material: CLAY,
     name: 'Clay',
     kind: 'material',
     tier: 2,
@@ -261,6 +315,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'brick',
+    material: BRICK,
     name: 'Brick',
     kind: 'material',
     tier: 2,
@@ -273,6 +328,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'salt-water',
+    material: SALT_WATER,
     name: 'Salt water',
     kind: 'material',
     tier: 2,
@@ -285,6 +341,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'salt',
+    material: SALT,
     name: 'Salt',
     kind: 'material',
     tier: 2,
@@ -297,6 +354,8 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'nectar',
+    later: true,
+    material: NECTAR,
     name: 'Nectar',
     kind: 'material',
     tier: 2,
@@ -309,6 +368,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'berry-seeds',
+    later: true,
     name: 'Berry seeds',
     kind: 'seed',
     tier: 2,
@@ -321,6 +381,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'chicken-egg',
+    later: true,
     name: 'Chicken egg',
     kind: 'egg',
     tier: 2,
@@ -335,6 +396,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 3.
   {
     key: 'acorns',
+    later: true,
     name: 'Acorns',
     kind: 'seed',
     tier: 3,
@@ -347,6 +409,8 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'wood',
+    later: true,
+    material: WOOD,
     name: 'Wood',
     kind: 'material',
     tier: 3,
@@ -359,6 +423,8 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'leaves',
+    later: true,
+    material: LEAVES,
     name: 'Leaves',
     kind: 'material',
     tier: 3,
@@ -371,6 +437,8 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'berries',
+    later: true,
+    material: BERRIES,
     name: 'Berries',
     kind: 'material',
     tier: 3,
@@ -383,6 +451,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'berry-juice',
+    material: BERRY_JUICE,
     name: 'Berry juice',
     kind: 'material',
     tier: 3,
@@ -395,6 +464,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'honey',
+    material: HONEY,
     name: 'Honey',
     kind: 'material',
     tier: 3,
@@ -407,6 +477,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'sulfur',
+    material: SULFUR,
     name: 'Sulfur',
     kind: 'material',
     tier: 3,
@@ -419,6 +490,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'duck-egg',
+    later: true,
     name: 'Duck egg',
     kind: 'egg',
     tier: 3,
@@ -431,6 +503,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'frog-spawn',
+    later: true,
     name: 'Frog spawn',
     kind: 'egg',
     tier: 3,
@@ -445,6 +518,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 4.
   {
     key: 'pine-cones',
+    later: true,
     name: 'Pine cones',
     kind: 'seed',
     tier: 4,
@@ -457,6 +531,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'cactus-seeds',
+    later: true,
     name: 'Cactus seeds',
     kind: 'seed',
     tier: 4,
@@ -469,6 +544,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'seaweed-spores',
+    later: true,
     name: 'Seaweed spores',
     kind: 'seed',
     tier: 4,
@@ -481,6 +557,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'mushroom-spores',
+    later: true,
     name: 'Mushroom spores',
     kind: 'seed',
     tier: 4,
@@ -493,6 +570,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'sugar',
+    material: SUGAR,
     name: 'Sugar',
     kind: 'material',
     tier: 4,
@@ -505,6 +583,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'coal',
+    material: COAL,
     name: 'Coal',
     kind: 'material',
     tier: 4,
@@ -517,6 +596,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'oil',
+    material: OIL,
     name: 'Oil',
     kind: 'material',
     tier: 4,
@@ -529,6 +609,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'acid',
+    material: ACID,
     name: 'Acid',
     kind: 'material',
     tier: 4,
@@ -541,6 +622,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'slime',
+    material: SLIME,
     name: 'Slime',
     kind: 'material',
     tier: 4,
@@ -553,6 +635,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'turtle-egg',
+    later: true,
     name: 'Turtle egg',
     kind: 'egg',
     tier: 4,
@@ -565,6 +648,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'penguin-egg',
+    later: true,
     name: 'Penguin egg',
     kind: 'egg',
     tier: 4,
@@ -577,6 +661,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'squirrel-egg',
+    later: true,
     name: 'Squirrel egg',
     kind: 'egg',
     tier: 4,
@@ -589,6 +674,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'fish-roe',
+    later: true,
     name: 'Fish roe',
     kind: 'egg',
     tier: 4,
@@ -603,6 +689,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 5.
   {
     key: 'gunpowder',
+    material: GUNPOWDER,
     name: 'Gunpowder',
     kind: 'material',
     tier: 5,
@@ -615,6 +702,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'glitter',
+    material: GLITTER,
     name: 'Glitter',
     kind: 'material',
     tier: 5,
@@ -627,6 +715,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'aether',
+    material: AETHER,
     name: 'Aether',
     kind: 'material',
     tier: 5,
@@ -641,6 +730,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   // Tier 6.
   {
     key: 'gold-dust',
+    material: GOLD_DUST,
     name: 'Gold dust',
     kind: 'material',
     tier: 6,
@@ -653,6 +743,7 @@ export const DISCOVERIES: readonly Discovery[] = [
   },
   {
     key: 'crystal',
+    material: CRYSTAL,
     name: 'Crystal',
     kind: 'material',
     tier: 6,
@@ -686,7 +777,24 @@ export function discoveryOfMaterial(material: number): Discovery | undefined {
   return i >= 0 ? DISCOVERIES[i] : undefined;
 }
 
-/** True once the item exists in the simulation (it can be poured and made). */
+/** True once the item exists in the simulation (it can be poured, in Sandbox at least). */
 export function isPlayable(d: Discovery): boolean {
   return d.material !== undefined;
+}
+
+const MAKEABLE = new Map<string, boolean>();
+
+/**
+ * True if it can be discovered by playing: it is in the simulation, its own recipe
+ * works, and so do the recipes of everything it is made from.
+ */
+export function isMakeable(d: Discovery): boolean {
+  const known = MAKEABLE.get(d.key);
+  if (known !== undefined) return known;
+  const ok =
+    isPlayable(d) &&
+    !d.later &&
+    d.from.every((k) => isMakeable(DISCOVERIES[DISCOVERY_INDEX.get(k)!]));
+  MAKEABLE.set(d.key, ok);
+  return ok;
 }

@@ -1,5 +1,5 @@
 import type { Progress } from '../progress/progress';
-import { DISCOVERIES, isPlayable, type Discovery } from '../progress/recipes';
+import { DISCOVERIES, isMakeable, isPlayable, type Discovery } from '../progress/recipes';
 import { createSheet, el, type Sheet } from './dialog';
 import { colorSwatch, lockedSwatch, materialSwatch } from './icons';
 
@@ -71,7 +71,7 @@ export class Book {
       li.classList.add('locked');
       li.append(lockedSwatch());
       text.append(el('strong', '', '???'), el('p', 'book-hint', this.hintFor(d)));
-      if (!isPlayable(d))
+      if (!isMakeable(d))
         text.append(el('p', 'book-soon', 'Can’t be made yet: coming in a later update.'));
     }
     li.append(text);

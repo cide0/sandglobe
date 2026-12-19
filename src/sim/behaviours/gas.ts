@@ -1,29 +1,53 @@
 import { placeCell } from '../brush';
+import { reportCreated, type SimEvents } from '../events';
 import { emptyCell, FLAG_UPDATED, swapCells, type Grid } from '../grid';
-import { EMPTY, FAMILY, FAMILY_LIQUID, WATER } from '../materials';
+import {
+  DECAY_A,
+  DECAY_A_CHANCE,
+  DECAY_B,
+  DECAY_B_CHANCE,
+  EMPTY,
+  FAMILY,
+  FAMILY_LIQUID,
+  GAS_LIFE,
+  GAS_LIFE_SPREAD,
+  RISE,
+} from '../materials';
 import type { Down } from '../motion';
 import type { Rng } from '../../util/rng';
 
-/** How long a gas cell lives, in ticks: GAS_LIFE plus up to GAS_LIFE_SPREAD more. */
-export const GAS_LIFE = 90;
-export const GAS_LIFE_SPREAD = 120;
-/** Chance that steam at the end of its life condenses into a water drop (else it is gone). */
-export const CONDENSE = 0.5;
-/** Chance per tick that a gas cell rises straight up rather than drifting to one side. */
-const RISE = 0.6;
-
 /**
- * Gases (steam): rise against gravity, bubbling up through liquids, drifting from side
- * to side as they go. Each cell counts its life down (life 0 means "not started",
- * as for a freshly painted or loaded cell), then steam condenses back into water.
+ * Gases (steam, smoke, fire, sparks): rise against gravity, bubbling up through
+ * liquids, drifting from side to side as they go. Each cell counts its life down
+ * (life 0 means "not started", as for a freshly painted or loaded cell, which then
+ * gets the material's own life and waits a tick), then leaves what it decays into: steam
+ * condenses back into water drops, fire leaves smoke and ash.
  */
-export function updateGas(g: Grid, rng: Rng, d: Down, i: number): void {
+export function updateGas(
+  g: Grid,
+  rng: Rng,
+  events: SimEvents,
+  d: Down,
+  i: number,
+  t: number,
+): void {
   const life = g.life;
   if (life[i] === 0) {
-    life[i] = GAS_LIFE + rng.int(GAS_LIFE_SPREAD);
-  } else if (--life[i] === 0) {
-    if (rng.chance(CONDENSE)) placeCell(g, i, WATER, rng.next());
-    else emptyCell(g, i);
+    // Freshly made: it stays put this tick, so a flame brushed onto oil touches it
+    // when reactions run, instead of floating off first.
+    life[i] = GAS_LIFE[t] + rng.int(GAS_LIFE_SPREAD[t] + 1) + 1;
+    return;
+  }
+  if (--life[i] === 0) {
+    const r = rng.float();
+    const pa = DECAY_A_CHANCE[t];
+    const to = r < pa ? DECAY_A[t] : r < pa + DECAY_B_CHANCE[t] ? DECAY_B[t] : EMPTY;
+    if (to === EMPTY) {
+      emptyCell(g, i);
+    } else {
+      placeCell(g, i, to, rng.next());
+      reportCreated(events, to, i);
+    }
     return;
   }
 
@@ -37,7 +61,7 @@ export function updateGas(g: Grid, rng: Rng, d: Down, i: number): void {
   }
   const up = -d.down;
   const leftFirst = (r & 2) === 0;
-  if ((r >>> 8) / 16777216 < RISE && rise(g, i, i + up)) return;
+  if ((r >>> 8) / 16777216 < RISE[t] && rise(g, i, i + up)) return;
   const diagA = -d.diagB; // up and to sideA
   const diagB = -d.diagA;
   if (rise(g, i, i + (leftFirst ? diagA : diagB))) return;

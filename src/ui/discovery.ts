@@ -1,8 +1,8 @@
 import { packGlobe, packGlobeNow, unpackGlobe } from '../progress/globeStore';
 import { paletteSlots } from '../progress/palette';
 import type { Progress } from '../progress/progress';
-import { DISCOVERIES, discoveryOfMaterial, isPlayable, type Discovery } from '../progress/recipes';
-import type { Mode } from '../progress/save';
+import { DISCOVERIES, discoveryOfMaterial, isMakeable, type Discovery } from '../progress/recipes';
+import { SAVE_KEY, type Mode } from '../progress/save';
 import type { Renderer } from '../render/renderer';
 import { clearGrid } from '../sim/grid';
 import { MATERIALS } from '../sim/materials';
@@ -70,6 +70,12 @@ export class DiscoveryGame {
       }
     });
     window.addEventListener('pagehide', saveNow);
+    // Another tab saved: take in its discoveries (or its reset) and refresh the palette.
+    window.addEventListener('storage', (e) => {
+      if (e.key !== SAVE_KEY) return;
+      this.progress.sync();
+      this.refresh();
+    });
 
     const restore = location.hash.match(/restore=([^&]+)/);
     if (restore) {
@@ -115,7 +121,7 @@ export class DiscoveryGame {
     const d = DISCOVERIES.find((x) => x.key === key);
     if (!d) return;
     const clue = this.clueUnlocked() ? `Clue: ${d.clue}` : '';
-    this.hint.show(slot, d.hint, isPlayable(d) ? clue : 'Coming in a later update.');
+    this.hint.show(slot, d.hint, isMakeable(d) ? clue : 'Coming in a later update.');
   }
 
   openBook(): void {

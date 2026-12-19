@@ -8,6 +8,9 @@
 
 export type Family = 'empty' | 'static' | 'powder' | 'solid' | 'liquid' | 'gas';
 
+/** How the renderer draws a material beyond its palette. */
+export type Effect = 'none' | 'glow' | 'flicker' | 'glitter' | 'aether' | 'twinkle';
+
 export interface Material {
   readonly id: number;
   readonly name: string;
@@ -16,16 +19,67 @@ export interface Material {
   readonly density: number;
   /** Powders: chance per tick that a diagonal slide is refused (0 = flows freely). */
   readonly friction: number;
-  /** Liquids: chance per tick that the cell skips its move (0 = rushes, near 1 = oozes). */
+  /** Liquids: chance per tick that a resting cell skips its slide or spread (near 1 = oozes). */
   readonly viscosity: number;
   /** Liquids: how many cells it may spread sideways in one tick. */
   readonly dispersion: number;
+  /** Powders: chance per tick that a falling grain hangs in the air (it drifts down slowly). */
+  readonly drift: number;
   /**
    * 3 to 4 close shades (hex); a cell's shade picks one. Empty and wall are drawn by
    * the renderer. Liquids are shaded by depth instead, so they read as one body:
    * their 4 shades are the surface, just below it, the body and the depths.
    */
   readonly palette: readonly string[];
+  readonly effect: Effect;
+  /** Internal (sparks): never in the palette, never a discovery. */
+  readonly hidden: boolean;
+
+  // Heat (°C, game scale). See heat.ts.
+  /** Temperature of a freshly made cell. */
+  readonly startTemp: number;
+  /** How readily heat flows through it, 0 to 1 (air barely, stone and lava well). */
+  readonly conduct: number;
+  /** How much heat it holds: temperature changes this many times more slowly. */
+  readonly capacity: number;
+  /**
+   * 'hot': always at startTemp (fire); 'cold': pulled back to startTemp unless warmed
+   * past melting (snow keeps what it touches cold); 'warm': drifts back towards
+   * startTemp, so it stays hot in the air but something cold enough can still win
+   * (lava, which only sets when water, ice or snow draws its heat); 'none'.
+   */
+  readonly source: 'none' | 'hot' | 'cold' | 'warm';
+  /** At or above this it turns into hotTo (or, with chance hotAltChance, hotAlt). */
+  readonly hotAt: number;
+  readonly hotTo: number;
+  readonly hotAlt: number;
+  readonly hotAltChance: number;
+  /** At or below this it turns into coldTo. */
+  readonly coldAt: number;
+  readonly coldTo: number;
+  /**
+   * At or above this it catches fire if it touches air, burning for burnLife ticks;
+   * shut away from the air it turns into buriedTo instead (if it has one).
+   */
+  readonly igniteAt: number;
+  readonly burnLife: number;
+  readonly buriedTo: number;
+  /** Explodes instead of burning (gunpowder). */
+  readonly explosive: boolean;
+  /** What a hard knock against the glass breaks it into (stone → gravel), or 0. */
+  readonly shatter: number;
+
+  // Gases. See behaviours/gas.ts.
+  /** Life in ticks: life plus up to lifeSpread more. */
+  readonly life: number;
+  readonly lifeSpread: number;
+  /** Chance per tick it rises straight up rather than drifting. */
+  readonly rise: number;
+  /** What it leaves when its life ends: decayA with chance decayAChance, else decayB with decayBChance, else nothing. */
+  readonly decayA: number;
+  readonly decayAChance: number;
+  readonly decayB: number;
+  readonly decayBChance: number;
 }
 
 export const EMPTY = 0;
@@ -39,97 +93,500 @@ export const GRASS_SEED = 7;
 export const STONE = 8;
 export const MUD = 9;
 export const STEAM = 10;
+export const ICE = 11;
+export const MOLTEN_GLASS = 12;
+export const GLASS = 13;
+export const FIRE = 14;
+export const SMOKE = 15;
+export const ASH = 16;
+export const OBSIDIAN = 17;
+export const GRAVEL = 18;
+export const CLAY = 19;
+export const BRICK = 20;
+export const SALT_WATER = 21;
+export const SALT = 22;
+export const SULFUR = 23;
+export const ACID = 24;
+export const GLITTER = 25;
+export const NECTAR = 26;
+export const HONEY = 27;
+export const BERRY_JUICE = 28;
+export const SUGAR = 29;
+export const COAL = 30;
+export const OIL = 31;
+export const SLIME = 32;
+export const GUNPOWDER = 33;
+export const AETHER = 34;
+export const GOLD_DUST = 35;
+export const CRYSTAL = 36;
+export const WOOD = 37;
+export const LEAVES = 38;
+export const BERRIES = 39;
+export const SPARK = 40;
 
-const BASE = { friction: 0, viscosity: 0, dispersion: 0 } as const;
+/** "Never": a threshold no temperature reaches. */
+const NEVER_HOT = 32000;
+const NEVER_COLD = -32000;
 
-export const MATERIALS: readonly Material[] = [
-  { ...BASE, id: EMPTY, name: 'empty', family: 'empty', density: 0, palette: ['#18223a'] },
-  { ...BASE, id: WALL, name: 'wall', family: 'static', density: 10000, palette: ['#2b4566'] },
-  {
-    ...BASE,
+type Entry = Omit<Material, keyof typeof BASE> & Partial<typeof BASE>;
+
+const BASE = {
+  friction: 0,
+  viscosity: 0,
+  dispersion: 0,
+  drift: 0,
+  effect: 'none' as Effect,
+  hidden: false,
+  startTemp: 20,
+  conduct: 0.3,
+  capacity: 1,
+  source: 'none' as Material['source'],
+  hotAt: NEVER_HOT,
+  hotTo: 0,
+  hotAlt: 0,
+  hotAltChance: 0,
+  coldAt: NEVER_COLD,
+  coldTo: 0,
+  igniteAt: NEVER_HOT,
+  burnLife: 0,
+  buriedTo: 0,
+  explosive: false,
+  shatter: 0,
+  life: 0,
+  lifeSpread: 0,
+  rise: 0,
+  decayA: 0,
+  decayAChance: 0,
+  decayB: 0,
+  decayBChance: 0,
+};
+
+function powder(e: Omit<Entry, 'family'>): Entry {
+  return { ...e, family: 'powder' };
+}
+function liquid(e: Omit<Entry, 'family'>): Entry {
+  return { conduct: 0.5, ...e, family: 'liquid' };
+}
+function gas(e: Omit<Entry, 'family' | 'density'>): Entry {
+  return { conduct: 0.2, ...e, family: 'gas', density: 1 };
+}
+
+const ENTRIES: Entry[] = [
+  { id: EMPTY, name: 'empty', family: 'empty', density: 0, palette: ['#18223a'], conduct: 0.02 },
+  { id: WALL, name: 'wall', family: 'static', density: 10000, palette: ['#2b4566'], conduct: 0 },
+  powder({
     id: SAND,
     name: 'sand',
-    family: 'powder',
     density: 160,
     friction: 0.1,
     palette: ['#e2bf72', '#d4ad5f', '#ecd08a', '#c99f52'],
-  },
-  {
-    ...BASE,
+    hotAt: 900,
+    hotTo: MOLTEN_GLASS,
+  }),
+  liquid({
     id: WATER,
     name: 'water',
-    family: 'liquid',
     density: 100,
     dispersion: 5,
     palette: ['#7cb8f0', '#4b91e4', '#3577d6', '#2a62bb'],
-  },
-  {
-    ...BASE,
+    hotAt: 100,
+    hotTo: STEAM,
+    coldAt: -1,
+    coldTo: ICE,
+  }),
+  powder({
     id: DIRT,
     name: 'dirt',
-    family: 'powder',
     density: 140,
     friction: 0.45,
     palette: ['#7a5232', '#6a4529', '#8a5f3a', '#5c3b22'],
-  },
-  {
-    // Light enough to float on water; it piles steeply.
-    ...BASE,
+  }),
+  powder({
+    // Light enough to float on water; it piles steeply and keeps what it touches cold.
     id: SNOW,
     name: 'snow',
-    family: 'powder',
     density: 50,
     friction: 0.7,
+    drift: 0.3,
     palette: ['#f4fbff', '#e3eef8', '#ffffff', '#d2e2f0'],
-  },
-  {
-    ...BASE,
+    startTemp: -10,
+    conduct: 0.15,
+    source: 'cold',
+    hotAt: 1,
+    hotTo: WATER,
+  }),
+  liquid({
     id: LAVA,
     name: 'lava',
-    family: 'liquid',
     density: 250,
     viscosity: 0.8,
     dispersion: 2,
     palette: ['#ffe27a', '#ffa236', '#ec5f1f', '#b8361a'],
-  },
-  {
-    ...BASE,
+    effect: 'glow',
+    startTemp: 1200,
+    capacity: 6,
+    source: 'warm',
+    coldAt: 700,
+    coldTo: STONE,
+  }),
+  powder({
     id: GRASS_SEED,
     name: 'grass seeds',
-    family: 'powder',
     density: 110,
     friction: 0.3,
     palette: ['#9bc45a', '#c9b46a', '#7ea544', '#b39a52'],
-  },
-  {
-    // Chunky: high friction, so it heaps instead of flowing. Clumps come in M5.
-    ...BASE,
+    conduct: 0.15,
+    igniteAt: 200,
+    burnLife: 40,
+  }),
+  powder({
+    // Chunky: high friction, so it heaps; a hard knock against the glass breaks it to gravel.
     id: STONE,
     name: 'stone',
-    family: 'powder',
     density: 250,
     friction: 0.8,
     palette: ['#8a8f99', '#767b86', '#9ca1aa', '#666a74'],
-  },
-  {
-    ...BASE,
+    conduct: 0.6,
+    capacity: 2,
+    hotAt: 1400,
+    hotTo: LAVA,
+    shatter: GRAVEL,
+  }),
+  powder({
     id: MUD,
     name: 'mud',
-    family: 'powder',
     density: 180,
     friction: 0.6,
     palette: ['#5a3f2a', '#4c3423', '#664a32', '#3f2b1d'],
-  },
-  {
-    // Rises and drifts, then condenses back into water (see behaviours/gas.ts).
-    ...BASE,
+    conduct: 0.4,
+    hotAt: 110,
+    hotTo: DIRT,
+  }),
+  gas({
     id: STEAM,
     name: 'steam',
-    family: 'gas',
-    density: 1,
     palette: ['#c7d6e6', '#b3c4d6', '#d9e4ef', '#a4b6ca'],
+    startTemp: 110,
+    life: 90,
+    lifeSpread: 120,
+    rise: 0.6,
+    decayA: WATER,
+    decayAChance: 0.5,
+  }),
+  powder({
+    // Floats on water and melts back into it once warmed past 0 °C.
+    id: ICE,
+    name: 'ice',
+    density: 90,
+    friction: 0.9,
+    palette: ['#cfeaf7', '#a9d6ee', '#e8f6fd', '#93c4e0'],
+    startTemp: -10,
+    conduct: 0.4,
+    capacity: 2,
+    hotAt: 1,
+    hotTo: WATER,
+  }),
+  liquid({
+    id: MOLTEN_GLASS,
+    name: 'molten glass',
+    density: 230,
+    viscosity: 0.85,
+    dispersion: 2,
+    palette: ['#ffd27a', '#ffb347', '#ff8a2a', '#d9651c'],
+    effect: 'glow',
+    startTemp: 1000,
+    capacity: 3,
+    coldAt: 600,
+    coldTo: GLASS,
+  }),
+  powder({
+    id: GLASS,
+    name: 'glass',
+    density: 200,
+    friction: 0.9,
+    palette: ['#cfe9f2', '#a7d3e3', '#e9f7fb', '#8fc0d4'],
+    effect: 'twinkle',
+    conduct: 0.4,
+    hotAt: 1000,
+    hotTo: MOLTEN_GLASS,
+    shatter: GLITTER,
+  }),
+  gas({
+    id: FIRE,
+    name: 'fire',
+    palette: ['#ffe066', '#ffb03a', '#ff7a2a', '#e8481e'],
+    effect: 'flicker',
+    startTemp: 700,
+    source: 'hot',
+    life: 14,
+    lifeSpread: 18,
+    rise: 0.7,
+    decayA: SMOKE,
+    decayAChance: 0.45,
+    decayB: ASH,
+    decayBChance: 0.15,
+  }),
+  gas({
+    id: SMOKE,
+    name: 'smoke',
+    palette: ['#5c5f66', '#4a4d54', '#6e7178', '#3e4148'],
+    startTemp: 60,
+    life: 60,
+    lifeSpread: 100,
+    rise: 0.5,
+  }),
+  powder({
+    id: ASH,
+    name: 'ash',
+    density: 40,
+    friction: 0.35,
+    drift: 0.5,
+    palette: ['#9a9a9a', '#868686', '#b0b0b0', '#787878'],
+    conduct: 0.1,
+  }),
+  powder({
+    id: OBSIDIAN,
+    name: 'obsidian',
+    density: 260,
+    friction: 0.95,
+    palette: ['#2a2238', '#1b1626', '#3d3350', '#120e1a'],
+    effect: 'twinkle',
+    conduct: 0.3,
+  }),
+  powder({
+    id: GRAVEL,
+    name: 'gravel',
+    density: 220,
+    friction: 0.75,
+    palette: ['#7d7d84', '#69696f', '#94949a', '#56565c'],
+    conduct: 0.5,
+  }),
+  powder({
+    id: CLAY,
+    name: 'clay',
+    density: 200,
+    friction: 0.7,
+    palette: ['#b6735a', '#a3644d', '#c88468', '#8f5440'],
+    conduct: 0.4,
+    hotAt: 350,
+    hotTo: BRICK,
+  }),
+  powder({
+    id: BRICK,
+    name: 'brick',
+    density: 210,
+    friction: 0.95,
+    palette: ['#9c4a32', '#86402b', '#b0573b', '#743626'],
+    conduct: 0.2,
+    capacity: 2,
+  }),
+  liquid({
+    id: SALT_WATER,
+    name: 'salt water',
+    density: 110,
+    dispersion: 5,
+    palette: ['#6fb0dc', '#3f8fc4', '#2f78b0', '#25659a'],
+    hotAt: 102,
+    hotTo: SALT,
+    hotAlt: STEAM,
+    hotAltChance: 0.5,
+    coldAt: -8,
+    coldTo: ICE,
+  }),
+  powder({
+    id: SALT,
+    name: 'salt',
+    density: 130,
+    friction: 0.05,
+    palette: ['#f2f2ee', '#dcdcd6', '#ffffff', '#c8c8c2'],
+  }),
+  powder({
+    id: SULFUR,
+    name: 'sulfur',
+    density: 140,
+    friction: 0.4,
+    palette: ['#e8d23a', '#d4bd28', '#f6e45a', '#bba41e'],
+    igniteAt: 250,
+    burnLife: 30,
+  }),
+  liquid({
+    id: ACID,
+    name: 'acid',
+    density: 115,
+    dispersion: 4,
+    palette: ['#a4ff6a', '#7ef03a', '#5ed42a', '#46b01e'],
+    effect: 'twinkle',
+    hotAt: 110,
+    hotTo: STEAM,
+  }),
+  powder({
+    id: GLITTER,
+    name: 'glitter',
+    density: 120,
+    friction: 0.2,
+    drift: 0.6,
+    palette: ['#f2a6e8', '#a6e2f2', '#f2e6a6', '#b6f2a6'],
+    effect: 'glitter',
+    igniteAt: 600,
+    burnLife: 12,
+  }),
+  liquid({
+    id: NECTAR,
+    name: 'nectar',
+    density: 95,
+    viscosity: 0.3,
+    dispersion: 3,
+    palette: ['#ffd970', '#f4c74a', '#e6b13a', '#c9951f'],
+    hotAt: 45,
+    hotTo: HONEY,
+  }),
+  liquid({
+    id: HONEY,
+    name: 'honey',
+    density: 140,
+    viscosity: 0.93,
+    dispersion: 1,
+    palette: ['#f0b840', '#e0a028', '#c98a1c', '#a86e12'],
+    igniteAt: 300,
+    burnLife: 30,
+  }),
+  liquid({
+    id: BERRY_JUICE,
+    name: 'berry juice',
+    density: 105,
+    dispersion: 4,
+    palette: ['#c8324e', '#9c1f3a', '#841a31', '#681327'],
+    hotAt: 100,
+    hotTo: SUGAR,
+    hotAlt: STEAM,
+    hotAltChance: 0.5,
+  }),
+  powder({
+    id: SUGAR,
+    name: 'sugar',
+    density: 120,
+    friction: 0.2,
+    palette: ['#f6f2f4', '#e6dfe3', '#ffffff', '#d6ced2'],
+    effect: 'twinkle',
+    igniteAt: 250,
+    burnLife: 25,
+  }),
+  powder({
+    id: COAL,
+    name: 'coal',
+    density: 150,
+    friction: 0.8,
+    palette: ['#2a2a2e', '#1c1c20', '#3a3a40', '#121214'],
+    conduct: 0.3,
+    igniteAt: 400,
+    burnLife: 220,
+  }),
+  liquid({
+    id: OIL,
+    name: 'oil',
+    density: 80,
+    viscosity: 0.2,
+    dispersion: 4,
+    palette: ['#5a4a2c', '#4f4026', '#3a2f1c', '#2a2214'],
+    conduct: 0.2,
+    igniteAt: 180,
+    burnLife: 50,
+  }),
+  liquid({
+    id: SLIME,
+    name: 'slime',
+    density: 120,
+    viscosity: 0.7,
+    dispersion: 1,
+    palette: ['#8ae874', '#6fd45a', '#58b848', '#44983a'],
+  }),
+  powder({
+    id: GUNPOWDER,
+    name: 'gunpowder',
+    density: 130,
+    friction: 0.4,
+    palette: ['#4a4a50', '#38383e', '#5c5c62', '#2c2c30'],
+    igniteAt: 150,
+    explosive: true,
+  }),
+  liquid({
+    // Magic: floats on everything and shimmers purple, pink and cyan.
+    id: AETHER,
+    name: 'aether',
+    density: 50,
+    dispersion: 5,
+    palette: ['#b07ae8', '#8a4ad0', '#6a3ab8', '#4a2690'],
+    effect: 'aether',
+    conduct: 0.1,
+  }),
+  powder({
+    // Sinks through everything.
+    id: GOLD_DUST,
+    name: 'gold dust',
+    density: 400,
+    friction: 0.3,
+    palette: ['#f2c84a', '#d4a82a', '#fff08a', '#b88a1a'],
+    effect: 'twinkle',
+    conduct: 0.8,
+  }),
+  powder({
+    id: CRYSTAL,
+    name: 'crystal',
+    density: 180,
+    friction: 0.95,
+    palette: ['#c8a6f2', '#a888e0', '#e6d4ff', '#8a6ac8'],
+    effect: 'glitter',
+  }),
+  {
+    // Anchored: trunks and planks stay where they are put (plants grow it in M6).
+    id: WOOD,
+    name: 'wood',
+    family: 'static',
+    density: 10000,
+    palette: ['#8a5a2b', '#6b4220', '#9c6a38', '#5a3618'],
+    conduct: 0.1,
+    capacity: 2,
+    igniteAt: 300,
+    burnLife: 160,
+    buriedTo: COAL,
   },
+  {
+    id: LEAVES,
+    name: 'leaves',
+    family: 'static',
+    density: 10000,
+    palette: ['#4f8f3a', '#3f7a2e', '#62a548', '#336626'],
+    conduct: 0.1,
+    igniteAt: 200,
+    burnLife: 25,
+    buriedTo: OIL,
+  },
+  powder({
+    id: BERRIES,
+    name: 'berries',
+    density: 110,
+    friction: 0.5,
+    palette: ['#c8324a', '#a3253b', '#e4506a', '#86182c'],
+    igniteAt: 300,
+    burnLife: 30,
+    shatter: BERRY_JUICE,
+  }),
+  gas({
+    // Flies out of explosions and from Aether touched by fire; lights what it touches.
+    id: SPARK,
+    name: 'spark',
+    palette: ['#fff6a0', '#ffd84a', '#ff9a3a', '#ffffff'],
+    effect: 'flicker',
+    hidden: true,
+    startTemp: 800,
+    source: 'hot',
+    life: 6,
+    lifeSpread: 14,
+    rise: 0.25,
+  }),
 ];
+
+export const MATERIALS: readonly Material[] = ENTRIES.map((e) => ({ ...BASE, ...e }));
 
 /** Number of materials; ids run from 0 to MATERIAL_COUNT - 1. */
 export const MATERIAL_COUNT = MATERIALS.length;
@@ -160,7 +617,54 @@ export const DENSITY = Uint16Array.from(MATERIALS, (m) => m.density);
 export const FRICTION = Float32Array.from(MATERIALS, (m) => m.friction);
 export const VISCOSITY = Float32Array.from(MATERIALS, (m) => m.viscosity);
 export const DISPERSION = Uint8Array.from(MATERIALS, (m) => m.dispersion);
+export const DRIFT = Float32Array.from(MATERIALS, (m) => m.drift);
 /** 1 if a heavier material can sink through this one (liquids and gases). */
 export const FLUID = Uint8Array.from(MATERIALS, (m) =>
   m.family === 'liquid' || m.family === 'gas' ? 1 : 0,
 );
+
+export const START_TEMP = Int16Array.from(MATERIALS, (m) => m.startTemp);
+export const CONDUCT = Float32Array.from(MATERIALS, (m) => m.conduct);
+/** 1 / capacity: the share of an exchanged amount of heat that changes the temperature. */
+export const INV_CAPACITY = Float32Array.from(MATERIALS, (m) => 1 / m.capacity);
+export const SOURCE_NONE = 0;
+export const SOURCE_HOT = 1;
+export const SOURCE_COLD = 2;
+export const SOURCE_WARM = 3;
+const SOURCE_CODES = { none: SOURCE_NONE, hot: SOURCE_HOT, cold: SOURCE_COLD, warm: SOURCE_WARM };
+export const SOURCE = Uint8Array.from(MATERIALS, (m) => SOURCE_CODES[m.source]);
+export const HOT_AT = Int16Array.from(MATERIALS, (m) => m.hotAt);
+export const HOT_TO = Uint8Array.from(MATERIALS, (m) => m.hotTo);
+export const HOT_ALT = Uint8Array.from(MATERIALS, (m) => m.hotAlt);
+export const HOT_ALT_CHANCE = Float32Array.from(MATERIALS, (m) => m.hotAltChance);
+export const COLD_AT = Int16Array.from(MATERIALS, (m) => m.coldAt);
+export const COLD_TO = Uint8Array.from(MATERIALS, (m) => m.coldTo);
+export const IGNITE_AT = Int16Array.from(MATERIALS, (m) => m.igniteAt);
+export const BURN_LIFE = Uint8Array.from(MATERIALS, (m) => m.burnLife);
+export const BURIED_TO = Uint8Array.from(MATERIALS, (m) => m.buriedTo);
+export const EXPLOSIVE = Uint8Array.from(MATERIALS, (m) => (m.explosive ? 1 : 0));
+export const SHATTER = Uint8Array.from(MATERIALS, (m) => m.shatter);
+
+export const GAS_LIFE = Uint8Array.from(MATERIALS, (m) => m.life);
+export const GAS_LIFE_SPREAD = Uint8Array.from(MATERIALS, (m) => m.lifeSpread);
+export const RISE = Float32Array.from(MATERIALS, (m) => m.rise);
+export const DECAY_A = Uint8Array.from(MATERIALS, (m) => m.decayA);
+export const DECAY_A_CHANCE = Float32Array.from(MATERIALS, (m) => m.decayAChance);
+export const DECAY_B = Uint8Array.from(MATERIALS, (m) => m.decayB);
+export const DECAY_B_CHANCE = Float32Array.from(MATERIALS, (m) => m.decayBChance);
+
+export const EFFECT_NONE = 0;
+export const EFFECT_GLOW = 1;
+export const EFFECT_FLICKER = 2;
+export const EFFECT_GLITTER = 3;
+export const EFFECT_AETHER = 4;
+export const EFFECT_TWINKLE = 5;
+const EFFECT_CODES: Record<Effect, number> = {
+  none: EFFECT_NONE,
+  glow: EFFECT_GLOW,
+  flicker: EFFECT_FLICKER,
+  glitter: EFFECT_GLITTER,
+  aether: EFFECT_AETHER,
+  twinkle: EFFECT_TWINKLE,
+};
+export const EFFECT = Uint8Array.from(MATERIALS, (m) => EFFECT_CODES[m.effect]);

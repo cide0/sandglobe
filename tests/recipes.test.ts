@@ -52,8 +52,8 @@ describe('discoveries', () => {
     }
   });
 
-  it('has a discovery for every material in the sim (except empty and wall)', () => {
-    for (const m of MATERIALS.slice(2)) {
+  it('has a discovery for every material in the sim (except empty, wall and sparks)', () => {
+    for (const m of MATERIALS.slice(2).filter((x) => !x.hidden)) {
       expect(discoveryOfMaterial(m.id)?.material, m.name).toBe(m.id);
     }
   });

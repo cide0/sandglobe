@@ -24,6 +24,11 @@ export interface SaveData {
   mode: Mode;
   /** The last globe of each mode, packed by globeStore.ts. */
   globes: Partial<Record<Mode, string>>;
+  /**
+   * When progress was last reset (ms since 1970), 0 if never. Tabs open at the same
+   * time merge their discoveries; a newer reset wins over older discoveries.
+   */
+  resetAt: number;
 }
 
 export function today(now = new Date()): string {
@@ -44,6 +49,7 @@ export function newSave(date = today()): SaveData {
     settings: { sound: true, gridSize: 0 },
     mode: 'discovery',
     globes: {},
+    resetAt: 0,
   };
 }
 
@@ -83,6 +89,8 @@ export function parseSave(text: string | null, date = today()): SaveData {
       save.settings.gridSize = g;
   }
   if (data.mode === 'sandbox') save.mode = 'sandbox';
+  if (typeof data.resetAt === 'number' && Number.isFinite(data.resetAt))
+    save.resetAt = data.resetAt;
   if (isObject(data.globes)) {
     for (const mode of ['discovery', 'sandbox'] as const) {
       const g = data.globes[mode];

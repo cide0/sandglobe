@@ -9,6 +9,8 @@ export const FLAG_WET = 2;
 export const FLAG_BURNING = 4;
 /** Liquids: set while the cell is flowing left, so a stream keeps its direction. */
 export const FLAG_FLOW_LEFT = 8;
+/** Hit the glass hard enough to break (stone to gravel, glass to glitter); reactions.ts breaks it. */
+export const FLAG_CRACK = 16;
 
 /**
  * The world grid as a struct of arrays (one entry per cell, index = y * size + x).

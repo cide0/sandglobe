@@ -108,7 +108,40 @@ export class Progress {
   reset(): void {
     this.data.discovered = newSave().discovered;
     this.data.fresh = [];
+    this.data.resetAt = Math.max(Date.now(), this.data.resetAt + 1);
     this.write();
+  }
+
+  /**
+   * Takes in what another tab has saved: its discoveries are added to ours, or, if it
+   * reset progress after we loaded, its reset wins. Returns the keys that are new
+   * here. Called before every write and when another tab writes (the storage event).
+   */
+  sync(): string[] {
+    if (!this.persistent) return [];
+    let text: string | null;
+    try {
+      text = this.storage!.getItem(SAVE_KEY);
+    } catch {
+      return [];
+    }
+    if (!text) return [];
+    const stored = parseSave(text);
+    const mine = this.data;
+    const added: string[] = [];
+    if (stored.resetAt > mine.resetAt) {
+      mine.discovered = stored.discovered;
+      mine.resetAt = stored.resetAt;
+      mine.fresh = mine.fresh.filter((k) => k in mine.discovered);
+      return [];
+    }
+    if (stored.resetAt < mine.resetAt) return []; // we reset after they found those
+    for (const [key, date] of Object.entries(stored.discovered)) {
+      if (key in mine.discovered) continue;
+      mine.discovered[key] = date;
+      added.push(key);
+    }
+    return added;
   }
 
   setMode(mode: Mode): void {
@@ -132,9 +165,10 @@ export class Progress {
     if (write) this.write();
   }
 
-  /** Writes the whole save now. Returns false if it could not be kept. */
+  /** Writes the whole save now, merged with what other tabs saved. Returns false if it could not be kept. */
   write(): boolean {
     if (!this.persistent) return false;
+    this.sync();
     try {
       this.storage!.setItem(SAVE_KEY, JSON.stringify(this.data));
       return true;

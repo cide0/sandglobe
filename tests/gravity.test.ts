@@ -207,5 +207,5 @@ describe('gravity between two directions', () => {
     // direction it would lie flat, at 0°.
     expect(slope).toBeLessThan(-12);
     expect(slope).toBeGreaterThan(-28);
-  });
+  }, 30_000); // 2,500 ticks on a 128 grid: slow when every test file runs at once
 });

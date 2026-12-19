@@ -143,3 +143,34 @@ describe('globe snapshots', () => {
     expect(g.type.every((t, i) => t === (g.mask[i] ? 0 : 1))).toBe(true);
   });
 });
+
+describe('two tabs open at once', () => {
+  it('keeps the discoveries of both, whichever writes last', () => {
+    const store = memory();
+    const a = new Progress(store);
+    const b = new Progress(store);
+    a.discover('stone');
+    b.discover('mud'); // b never saw stone, but must not drop it
+    expect(new Progress(store).has('stone')).toBe(true);
+    expect(new Progress(store).has('mud')).toBe(true);
+    // a hears about mud when it next syncs (the storage event).
+    expect(a.sync()).toEqual(['mud']);
+    expect(a.has('mud')).toBe(true);
+  });
+
+  it('lets a reset in one tab win over older discoveries in another', () => {
+    const store = memory();
+    const a = new Progress(store);
+    a.discover('stone');
+    const b = new Progress(store);
+    a.reset();
+    b.setMode('sandbox'); // b writes: it must take the reset, not bring stone back
+    expect(new Progress(store).has('stone')).toBe(false);
+    expect(b.has('stone')).toBe(false);
+    // Discoveries after the reset still merge.
+    b.discover('mud');
+    a.discover('steam');
+    const c = new Progress(store);
+    expect(c.has('mud') && c.has('steam')).toBe(true);
+  });
+});

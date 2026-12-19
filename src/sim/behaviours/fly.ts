@@ -1,5 +1,14 @@
-import { swapCells, type Grid } from '../grid';
-import { DENSITY, EMPTY, FAMILY, FAMILY_LIQUID, FAMILY_POWDER, FLUID, WALL } from '../materials';
+import { FLAG_CRACK, swapCells, type Grid } from '../grid';
+import {
+  DENSITY,
+  EMPTY,
+  FAMILY,
+  FAMILY_LIQUID,
+  FAMILY_POWDER,
+  FLUID,
+  SHATTER,
+  WALL,
+} from '../materials';
 import {
   CELL_BOUNCE,
   FLUID_DRAG,
@@ -13,6 +22,10 @@ import {
   type Gravity,
 } from '../motion';
 import type { Rng } from '../../util/rng';
+
+/** Speed into the glass (cells per tick) at which a brittle cell may break, and the chance it does. */
+export const CRACK_SPEED = 4;
+export const CRACK_CHANCE = 0.35;
 
 /** fly() result when the cell did not move this tick. */
 const STAYED = -2;
@@ -153,6 +166,11 @@ function collide(
     nx /= len;
     ny /= len;
     bounce = WALL_BOUNCE;
+    // A hard knock breaks brittle things: stone to gravel, glass to glitter, berries to juice.
+    if (SHATTER[t] !== 0) {
+      const into = vx[i] * nx + vy[i] * ny;
+      if (into > CRACK_SPEED && rng.chance(CRACK_CHANCE)) g.flags[i] |= FLAG_CRACK;
+    }
   } else {
     nx = sx;
     ny = sy;

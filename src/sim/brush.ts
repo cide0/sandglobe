@@ -1,5 +1,5 @@
-import { emptyCell, FLAG_FLOW_LEFT, ROOM_TEMP, type Grid } from './grid';
-import { EMPTY, WALL } from './materials';
+import { emptyCell, FLAG_FLOW_LEFT, type Grid } from './grid';
+import { EMPTY, START_TEMP, WALL } from './materials';
 import type { World } from './step';
 
 /**
@@ -76,11 +76,14 @@ export function paintStroke(
   return changed;
 }
 
-/** Turns cell i into a fresh cell of the given material; `random` picks its shade and flow. */
+/**
+ * Turns cell i into a fresh cell of the given material, at the material's own
+ * starting temperature (lava hot, snow cold); `random` picks its shade and flow.
+ */
 export function placeCell(g: Grid, i: number, material: number, random: number): void {
   g.type[i] = material;
   g.shade[i] = random & 0xff;
-  g.temp[i] = ROOM_TEMP;
+  g.temp[i] = START_TEMP[material];
   g.life[i] = 0;
   g.vx[i] = 0;
   g.vy[i] = 0;
