@@ -21,7 +21,7 @@ Add `?debug` to the URL for the fps / tick time / cell count overlay (it also ex
 ## Architecture map
 
 - `src/sim/` is pure and DOM-free: grid (struct of typed arrays + circular mask), material table, behaviours, reactions, heat, motion, plants, events, and `step.ts` (one tick). It must run headless in Vitest.
-- `src/render/`, `src/input/`, `src/ui/`, `src/audio/` and `src/export/` talk to the browser.
+- `src/render/`, `src/input/`, `src/ui/`, `src/audio/` and `src/export/` talk to the browser. `src/share/` packs a globe into a share link (`#g=…`) or a `.sandglobe` file.
 - `src/main.ts` bootstraps and runs the fixed-timestep loop (60 ticks/s, at most 3 ticks per frame).
 - `src/util/rng.ts` is the seeded xorshift RNG; the sim only ever uses it (never `Math.random`), so tests and shared globes repeat.
 - The sim never calls audio or UI code: it reports through counters and events in `sim/events.ts`.

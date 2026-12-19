@@ -1,12 +1,26 @@
 import { decodeBackup, encodeBackup, type Backup } from '../progress/backup';
 import type { Progress } from '../progress/progress';
 import { DISCOVERY_INDEX, DISCOVERIES } from '../progress/recipes';
+import { today } from '../progress/save';
+import {
+  encodeShare,
+  FILE_EXTENSION,
+  findShare,
+  LONG_LINK,
+  shareFileName,
+  shareUrl,
+} from '../share/link';
+import { copyText, downloadFile } from './clipboard';
 import { createSheet, el, type Sheet } from './dialog';
 
 /** What the menu asks of the rest of the app. */
 export interface MenuActions {
   /** Discoveries were restored or reset: refresh the palette. */
   changed(): void;
+  /** The globe as it is now (sim/snapshot.ts). */
+  snapshot(): Uint8Array;
+  /** Opens a shared globe from a link or a .sandglobe file's text (it asks first). */
+  openGlobe(text: string): void;
 }
 
 /** How long Reset progress waits for its second tap. */
@@ -17,13 +31,16 @@ function names(keys: string[]): string {
 }
 
 /**
- * The menu: the backup code (copy it, or share it as a restore link), Restore from a
- * code or link (checked, previewed, then merged: restoring never removes anything),
- * and Reset progress (two taps). Shows a note when progress is not being kept.
+ * The menu: share this globe (as a link, or a .sandglobe file, and open such a file),
+ * the backup code (copy it, or share it as a restore link), Restore from a code or
+ * link (checked, previewed, then merged: restoring never removes anything), and Reset
+ * progress (two taps). Shows a note when progress is not being kept.
  */
 export class Menu {
   private readonly sheet: Sheet;
   private readonly code: HTMLElement;
+  private readonly shareStatus: HTMLElement;
+  private readonly fileInput: HTMLInputElement;
   private readonly backupStatus: HTMLElement;
   private readonly input: HTMLInputElement;
   private readonly restoreStatus: HTMLElement;
@@ -32,6 +49,8 @@ export class Menu {
   private readonly note: HTMLElement;
   /** The checked code waiting for the Restore tap. */
   private pending: Backup | null = null;
+  /** A globe link typed into the restore box, waiting for the Open globe tap. */
+  private pendingGlobe: string | null = null;
   private resetTimer = 0;
 
   constructor(
@@ -42,6 +61,37 @@ export class Menu {
     const body = this.sheet.body;
 
     this.note = el('p', 'menu-note');
+
+    const shareGlobe = el('section', 'menu-section');
+    shareGlobe.append(
+      el('h3', '', 'Share this globe'),
+      el(
+        'p',
+        '',
+        'Send the whole globe, with its plants and animals, as a link. Whoever opens it can shake it, burn it and play with it.',
+      ),
+    );
+    const shareButton = el('button', 'wide', 'Share globe');
+    shareButton.type = 'button';
+    shareButton.addEventListener('click', () => void this.shareGlobe());
+    const saveFile = el('button', 'wide', 'Save as file');
+    saveFile.type = 'button';
+    saveFile.addEventListener('click', () => void this.saveGlobeFile());
+    const openFile = el('button', 'wide', 'Open file');
+    openFile.type = 'button';
+    this.fileInput = el('input');
+    this.fileInput.type = 'file';
+    this.fileInput.accept = `${FILE_EXTENSION},text/plain`;
+    this.fileInput.hidden = true;
+    this.fileInput.addEventListener('change', () => void this.openFile());
+    openFile.addEventListener('click', () => this.fileInput.click());
+    const shareButtons = el('div', 'menu-buttons');
+    shareButtons.append(shareButton, saveFile);
+    const fileButtons = el('div', 'menu-buttons');
+    fileButtons.append(openFile);
+    this.shareStatus = el('p', 'menu-status');
+    this.shareStatus.setAttribute('aria-live', 'polite');
+    shareGlobe.append(shareButtons, fileButtons, this.shareStatus, this.fileInput);
 
     const backup = el('section', 'menu-section');
     backup.append(
@@ -57,9 +107,9 @@ export class Menu {
     const copy = el('button', 'wide', 'Copy code');
     copy.type = 'button';
     copy.addEventListener('click', () => void this.copy(this.currentCode(), 'Code copied.'));
-    const share = el('button', 'wide', 'Share link');
+    const share = el('button', 'wide', 'Restore link');
     share.type = 'button';
-    share.addEventListener('click', () => void this.share());
+    share.addEventListener('click', () => void this.shareRestore());
     const buttons = el('div', 'menu-buttons');
     buttons.append(copy, share);
     this.backupStatus = el('p', 'menu-status');
@@ -94,12 +144,14 @@ export class Menu {
     this.resetButton.addEventListener('click', () => this.reset());
     reset.append(this.resetButton);
 
-    body.append(this.note, backup, restore, reset);
+    body.append(this.note, shareGlobe, backup, restore, reset);
   }
 
   open(restoreText = ''): void {
     this.code.textContent = this.currentCode();
     this.backupStatus.textContent = '';
+    this.shareStatus.textContent = '';
+    this.shareStatus.classList.remove('error');
     this.input.value = restoreText;
     this.check();
     this.disarmReset();
@@ -124,30 +176,67 @@ export class Menu {
   }
 
   private async copy(text: string, done: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(text);
-      this.backupStatus.textContent = done;
-    } catch {
-      this.backupStatus.textContent = 'Couldn’t copy: select the code and copy it by hand.';
+    this.backupStatus.textContent = (await copyText(text))
+      ? done
+      : 'Couldn’t copy: select the code and copy it by hand.';
+  }
+
+  private async shareRestore(): Promise<void> {
+    const url = this.restoreLink();
+    if (await shareSheet('Sandglobe backup', url)) return;
+    this.backupStatus.textContent = (await copyText(url))
+      ? 'Restore link copied.'
+      : 'Couldn’t copy the link: copy the code instead.';
+  }
+
+  /** Shares the globe as a link: the phone's share sheet, or the clipboard. */
+  private async shareGlobe(): Promise<void> {
+    const status = this.shareStatus;
+    status.classList.remove('error');
+    status.textContent = 'Packing the globe…';
+    const url = shareUrl(await encodeShare(this.actions.snapshot()), location.href);
+    const long =
+      url.length > LONG_LINK
+        ? ` It is long (${Math.ceil(url.length / 1000)} KB): if it gets cut off, use Save as file.`
+        : '';
+    if (await shareSheet('A Sandglobe globe', url)) {
+      status.textContent = long.trim();
+      return;
+    }
+    if (await copyText(url)) {
+      status.textContent = `Link copied.${long}`;
+    } else {
+      status.textContent = 'Couldn’t copy the link: use Save as file instead.';
+      status.classList.add('error');
     }
   }
 
-  private async share(): Promise<void> {
-    const url = this.restoreLink();
-    if (navigator.share) {
-      try {
-        await navigator.share({ title: 'Sandglobe backup', url });
-        return;
-      } catch (e) {
-        if ((e as Error).name === 'AbortError') return;
-      }
+  private async saveGlobeFile(): Promise<void> {
+    const url = shareUrl(await encodeShare(this.actions.snapshot()), location.href);
+    downloadFile(shareFileName(today()), `${url}\n`, 'text/plain');
+    this.shareStatus.classList.remove('error');
+    this.shareStatus.textContent = 'Saved. Open the file here (or drop it on the page) to load it.';
+  }
+
+  private async openFile(): Promise<void> {
+    const file = this.fileInput.files?.[0];
+    this.fileInput.value = '';
+    if (!file) return;
+    const text = await file.text();
+    if (!findShare(text) && !/^[A-Za-z0-9_-]+\s*$/.test(text)) {
+      this.shareStatus.textContent = 'That file isn’t a saved globe.';
+      this.shareStatus.classList.add('error');
+      return;
     }
-    await this.copy(url, 'Restore link copied.');
+    this.sheet.close();
+    this.actions.openGlobe(text);
   }
 
   /** Checks the typed code and previews what it would add. */
   private check(): void {
     this.pending = null;
+    this.pendingGlobe = null;
+    this.restoreButton.textContent = 'Restore';
     this.restoreButton.disabled = true;
     const text = this.input.value.trim();
     this.restoreStatus.classList.remove('error');
@@ -156,6 +245,14 @@ export class Menu {
       return;
     }
     const r = decodeBackup(text);
+    if (!r.ok && findShare(text) && !/restore=/i.test(text)) {
+      // A globe link pasted here by mistake: offer to open it instead.
+      this.pendingGlobe = text;
+      this.restoreButton.textContent = 'Open globe';
+      this.restoreButton.disabled = false;
+      this.restoreStatus.textContent = 'This is a link to a shared globe, not a backup.';
+      return;
+    }
     if (!r.ok) {
       this.restoreStatus.textContent = r.error;
       this.restoreStatus.classList.add('error');
@@ -171,6 +268,14 @@ export class Menu {
   }
 
   private restore(): void {
+    if (this.pendingGlobe) {
+      const text = this.pendingGlobe;
+      this.input.value = '';
+      this.check();
+      this.sheet.close();
+      this.actions.openGlobe(text);
+      return;
+    }
     if (!this.pending) return;
     this.progress.setSettings(this.pending.settings);
     const added = this.progress.merge(this.pending.keys);
@@ -204,5 +309,17 @@ export class Menu {
     this.resetTimer = 0;
     this.resetButton.textContent = 'Reset progress';
     this.resetButton.classList.remove('armed');
+  }
+}
+
+/** Opens the phone's share sheet. False if there is none (or it failed), so the caller copies instead. */
+async function shareSheet(title: string, url: string): Promise<boolean> {
+  if (!navigator.share) return false;
+  try {
+    await navigator.share({ title, url });
+    return true;
+  } catch (e) {
+    // The player closed the sheet: that is an answer, don't copy as well.
+    return (e as Error).name === 'AbortError';
   }
 }

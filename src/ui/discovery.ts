@@ -7,6 +7,7 @@ import type { Renderer } from '../render/renderer';
 import { buildScene } from '../scenes/build';
 import { loadLayout } from '../scenes/load';
 import type { SceneDef } from '../scenes/scene';
+import { FILE_EXTENSION, findShare } from '../share/link';
 import { clearGrid } from '../sim/grid';
 import { EMPTY, MATERIALS, WALL } from '../sim/materials';
 import { decodeGlobe, encodeGlobe } from '../sim/snapshot';
@@ -15,6 +16,7 @@ import { Book, discoverySwatch } from './book';
 import { HintBubble } from './hint';
 import { Menu } from './menu';
 import { ScenePicker } from './scenes';
+import { SharedGlobeSheet } from './shared';
 import type { Toolbar } from './toolbar';
 import { Celebration } from './unlock';
 
@@ -36,6 +38,7 @@ export class DiscoveryGame {
   private readonly menu: Menu;
   private readonly celebration: Celebration;
   private readonly scenes: ScenePicker;
+  private readonly shared: SharedGlobeSheet;
   private lastProgress = performance.now();
   /** Set while a mode switch is loading the other globe. */
   private switching = false;
@@ -48,7 +51,16 @@ export class DiscoveryGame {
   ) {
     this.hint = new HintBubble(parent);
     this.book = new Book(progress, (d) => this.hintText(d));
-    this.menu = new Menu(progress, { changed: () => this.refresh() });
+    this.menu = new Menu(progress, {
+      changed: () => this.refresh(),
+      snapshot: () => encodeGlobe(this.world.grid),
+      openGlobe: (text) => void this.shared.show(text),
+    });
+    this.shared = new SharedGlobeSheet(world.grid.size, {
+      hasContents: () => this.hasContents(),
+      discovery: () => this.mode === 'discovery',
+      load: (snapshot) => this.useSnapshot(snapshot),
+    });
     this.celebration = new Celebration(parent);
     this.scenes = new ScenePicker(world.grid.size, {
       hasContents: () => this.hasContents(),
@@ -69,7 +81,20 @@ export class DiscoveryGame {
       this.progress.globe('discovery') === undefined &&
       this.progress.globe('sandbox') === undefined;
     await this.loadGlobe(this.mode);
-    if (firstVisit) this.scenes.open();
+    // A share or restore link opens its own sheet instead of the scene picker.
+    if (!this.openLink() && firstVisit) this.scenes.open();
+    // A link opened in a tab that already shows the game only changes the hash.
+    window.addEventListener('hashchange', () => this.openLink());
+    // A .sandglobe file dropped on the page opens like a link.
+    document.addEventListener('dragover', (e) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    });
+    document.addEventListener('drop', (e) => {
+      const file = e.dataTransfer?.files[0];
+      if (!file) return;
+      e.preventDefault();
+      void this.openFile(file);
+    });
     window.setInterval(() => {
       if (!document.hidden && !this.switching) void this.saveGlobe(this.mode);
     }, AUTOSAVE_MS);
@@ -91,12 +116,30 @@ export class DiscoveryGame {
       this.progress.sync();
       this.refresh();
     });
+  }
 
-    const restore = location.hash.match(/restore=([^&]+)/);
-    if (restore) {
-      history.replaceState(null, '', location.pathname + location.search);
-      this.menu.open(decodeURIComponent(restore[1]));
-    }
+  /**
+   * Opens what the URL hash holds: a shared globe (#g=…) asks to replace the globe,
+   * a backup (#restore=…) opens the menu with the code filled in. The hash is then
+   * removed, so reloading doesn't ask again. Returns true if there was one.
+   */
+  private openLink(): boolean {
+    const hash = location.hash;
+    const restore = hash.match(/restore=([^&]+)/);
+    const globe = findShare(hash);
+    if (!restore && !globe) return false;
+    history.replaceState(null, '', location.pathname + location.search);
+    for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    this.hint.hide();
+    if (globe) void this.shared.show(hash);
+    else if (restore) this.menu.open(decodeURIComponent(restore[1]));
+    return true;
+  }
+
+  private async openFile(file: File): Promise<void> {
+    if (!file.name.toLowerCase().endsWith(FILE_EXTENSION) && file.type !== 'text/plain') return;
+    for (const d of document.querySelectorAll('dialog[open]')) (d as HTMLDialogElement).close();
+    void this.shared.show(await file.text());
   }
 
   /** Rebuilds the palette from progress. */
@@ -167,6 +210,15 @@ export class DiscoveryGame {
       this.world.events.created.fill(0);
       this.world.events.any = false;
     }
+    await this.saveGlobe(this.mode);
+  }
+
+  /** Replaces the globe with a shared one (already checked), then saves it. */
+  private async useSnapshot(snapshot: Uint8Array): Promise<void> {
+    if (!decodeGlobe(this.world.grid, snapshot, this.world.rng)) clearGrid(this.world.grid);
+    // What is in it does not unlock by being there, only what it makes from now on.
+    this.world.events.created.fill(0);
+    this.world.events.any = false;
     await this.saveGlobe(this.mode);
   }
 

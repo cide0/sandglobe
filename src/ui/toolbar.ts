@@ -52,7 +52,7 @@ export interface ToolbarActions {
   mode(mode: Mode): void;
   /** Opens the Discovery book. */
   book(): void;
-  /** Opens the menu (backup, restore, reset). */
+  /** Opens the menu (share, backup, restore, reset). */
   menu(): void;
   /** Opens the scene picker. */
   scenes(): void;
@@ -114,7 +114,7 @@ export class Toolbar {
     this.bookButton = button('tool', '0/0', 'Discovery book');
     this.bookButton.prepend(bookIcon());
     this.bookButton.addEventListener('click', () => actions.book());
-    const menu = button('tool', 'Menu', 'Menu: backup, restore and reset');
+    const menu = button('tool', 'Menu', 'Menu: share, backup, restore and reset');
     menu.prepend(menuIcon());
     menu.addEventListener('click', () => actions.menu());
 

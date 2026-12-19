@@ -685,6 +685,23 @@ body {
   image-rendering: pixelated;
 }
 
+.shared-thumb {
+  width: 192px;
+  margin: 12px auto 8px;
+}
+
+.shared-note {
+  color: #9fb4cf;
+}
+
+#shared .menu-buttons {
+  margin-top: 12px;
+}
+
+.menu-section .menu-buttons + .menu-buttons {
+  margin-top: 8px;
+}
+
 .scene-card strong {
   font-size: 15px;
 }
