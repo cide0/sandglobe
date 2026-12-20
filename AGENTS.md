@@ -54,7 +54,7 @@ Lint, type-check, tests and build pass locally (the pipeline only builds and dep
 ## Workflow for every step and every new feature
 
 1. Build it, then run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
-2. Start `npm run dev` and test in the browser with Claude in Chrome: console clean, the feature works the way a player would use it, phone-sized window, `?debug` frame rate, a GIF of it working.
+2. Start `npm run dev` and test in the browser with Claude in Chrome: console clean, the feature works the way a player would use it, phone-sized window, `?debug` frame rate. Check it with screenshots; never record or store GIFs.
 3. Fix and re-test until the browser check passes.
 4. Report to the user: what was built, what was tested, what could not be tested in the browser (real phone motion, multi-touch, iOS Safari), and exactly what to try.
 5. **Stop and wait.** Never commit or push: the user verifies, commits and pushes (pushing to `main` deploys), then says when to continue.
@@ -64,4 +64,5 @@ Lint, type-check, tests and build pass locally (the pipeline only builds and dep
 - Add a backend, accounts or any server-side storage.
 - Add a UI framework.
 - Commit `dist/`.
+- Record, export or store GIFs (not in the repo, not in Downloads, nowhere).
 - Add tests or lint steps to `.github/workflows/deploy.yml`, or change that workflow without saying so.

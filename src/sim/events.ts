@@ -13,10 +13,12 @@ export interface SimEvents {
   readonly created: Int32Array;
   /** True if any entry of `created` is set. */
   any: boolean;
+  /** Dynamite blasts since the app last read it (it jolts the globe, then sets it to 0). */
+  blasts: number;
 }
 
 export function createEvents(): SimEvents {
-  return { created: new Int32Array(MATERIAL_COUNT), any: false };
+  return { created: new Int32Array(MATERIAL_COUNT), any: false, blasts: 0 };
 }
 
 /** Records that material was made at cell i (only the first cell since the last drain is kept). */

@@ -3,6 +3,7 @@ import {
   EFFECT,
   EFFECT_AETHER,
   EFFECT_FLICKER,
+  EFFECT_FUSE,
   EFFECT_GLITTER,
   EFFECT_GLOW,
   EFFECT_PULSE,
@@ -12,8 +13,10 @@ import {
   FAMILY_GAS,
   FAMILY_LIQUID,
   MATERIALS,
+  SPARK,
   WALL,
 } from '../sim/materials';
+import { FLASH_TICKS, SPARK_SHADE } from '../sim/dynamite';
 import { aetherIndex, aetherTable } from './aether';
 import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
@@ -49,6 +52,9 @@ const PULSE_MAX = 0.4;
 const PULSE_R = 255;
 const PULSE_G = 236;
 const PULSE_B = 190;
+/** A dynamite stick about to blow flashes this colour, faster in the last FLASH_FAST ticks. */
+const FLASH = packHex('#fff2e0');
+const FLASH_FAST = 24;
 
 /**
  * Draws the globe into a square canvas around the ball's centre, in art pixels: the
@@ -192,7 +198,7 @@ export class Renderer {
       this.turn(this.turnedFront, this.front, rotation);
       this.turnedAt = rotation;
     }
-    const { type, shade, temp, size } = this.grid;
+    const { type, shade, temp, life, size } = this.grid;
     const glowRgb = this.glowRgb;
     const glowMix = this.glowMix;
     const aether = this.aether;
@@ -280,6 +286,17 @@ export class Renderer {
             } else c = colors[t * SHADES + s];
           } else if (effect === EFFECT_FLICKER) {
             c = colors[t * SHADES + ((Math.imul(i ^ flickerSalt, 0x9e3779b1) >>> 30) & 3)];
+          } else if (effect === EFFECT_FUSE) {
+            // Dynamite: the fuse's tip sputters like a spark; near the end the stick flashes.
+            const s = shade[i] & (SHADES - 1);
+            if (s === SPARK_SHADE) {
+              c = colors[SPARK * SHADES + ((Math.imul(i ^ flickerSalt, 0x9e3779b1) >>> 30) & 3)];
+            } else {
+              c = colors[t * SHADES + s];
+              const l = life[i];
+              if (l !== 0 && l <= FLASH_TICKS && ((tick >> (l <= FLASH_FAST ? 1 : 3)) & 1) === 0)
+                c = FLASH;
+            }
           } else if (effect === EFFECT_GLITTER) {
             c = h < SPARKLE ? sparkle : colors[t * SHADES + ((shade[i] + cycle) & (SHADES - 1))];
           } else {

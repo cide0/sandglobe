@@ -48,6 +48,9 @@ const SHAKE_HALF = 12;
 const SHAKE_REACH = 40;
 /** Fastest the phone's tilt turns gravity, in radians per tick (half a turn in about 0.65 s). */
 export const TILT_SPEED = 0.08;
+/** How far a dynamite blast rattles the globe on screen (art pixels), and for how long (ticks). */
+export const JOLT = 4;
+export const RATTLE_TICKS = 24;
 
 /** Eases a pull of length d into the reach of the ball: 1:1 up to the knee, never past MAX_OFFSET. */
 export function ease(d: number): number {
@@ -88,6 +91,8 @@ export class Ball {
   /** The tilt the phone reports: tilt turns towards it at TILT_SPEED. */
   tiltTarget = 0;
 
+  private rattleLeft = 0;
+  private rattleSize = 0;
   private shakeLeft = 0;
   private shakeX = 1;
   private shakeY = 0;
@@ -120,6 +125,15 @@ export class Ball {
     this.shakeLeft = SHAKE_TICKS;
   }
 
+  /**
+   * A dynamite blast (`n` at once) rattles the globe on screen for a moment. Only the
+   * drawing moves: the contents feel no push, so the rest of the globe stays put.
+   */
+  jolt(n: number): void {
+    this.rattleLeft = RATTLE_TICKS;
+    this.rattleSize = Math.min(n, 3) * JOLT;
+  }
+
   get shaking(): boolean {
     return this.shakeLeft > 0;
   }
@@ -140,6 +154,7 @@ export class Ball {
     }
     this.turned = this.rotation - before;
 
+    if (this.rattleLeft > 0) this.rattleLeft--;
     if (this.shakeLeft > 0) {
       this.shakeLeft--;
       const jerk = ((SHAKE_TICKS - 1 - this.shakeLeft) / SHAKE_HALF) | 0;
@@ -177,11 +192,18 @@ export class Ball {
 
   /** Where to draw the ball, in art pixels (the renderer snaps it to device pixels). */
   offsetX(): number {
-    return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.x));
+    return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.x + this.rattle()));
   }
 
   offsetY(): number {
-    return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.y));
+    return Math.max(-MAX_OFFSET, Math.min(MAX_OFFSET, this.y - Math.abs(this.rattle()) * 0.5));
+  }
+
+  /** The blast rattle's sideways offset now: side to side every 2 ticks, dying away. */
+  private rattle(): number {
+    if (this.rattleLeft === 0) return 0;
+    const a = (this.rattleSize * this.rattleLeft) / RATTLE_TICKS;
+    return (this.rattleLeft & 2) === 0 ? a : -a;
   }
 
   /** The push: the acceleration scaled by the gain, clamped to MAX_SHAKE. */

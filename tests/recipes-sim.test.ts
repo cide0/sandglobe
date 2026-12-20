@@ -16,6 +16,7 @@ import {
   FLOWER_SEED,
   GLITTER,
   GRAVEL,
+  GUNPOWDER,
   LEAVES,
   NECTAR,
   SALT,
@@ -349,6 +350,17 @@ const SCENARIOS: Record<string, Scenario> = {
       fillRect(w, 8, 44, 56, 51, AETHER);
     },
   },
+  dynamite: {
+    ticks: 600,
+    setup: (w) => {
+      // A pocket of gunpowder buried in clay, a thin trail of it up to the top, and
+      // lava dropped on the trail to light it.
+      fillRect(w, 26, 44, 38, 50, GUNPOWDER);
+      fillRect(w, 32, 36, 32, 43, GUNPOWDER);
+      fillRect(w, 8, 36, 56, 60, CLAY);
+      fillRect(w, 30, 30, 34, 34, LAVA);
+    },
+  },
 };
 
 /** A bed of dirt, wet at one end by a pool of water, with `n` seeds dropped on it (or a row of them). */
@@ -455,6 +467,7 @@ describe('every makeable recipe works in the simulation', () => {
       'squirrel-egg': [DIRT, WATER, ACORN],
       'fish-roe': [SALT_WATER, SEAWEED_SPORE],
       'dog-egg': [DIRT, CHICKEN_EGG],
+      dynamite: [GUNPOWDER, CLAY, LAVA],
     };
     const starting = new Set(['sand', 'water', 'dirt', 'snow', 'lava', 'grass-seeds']);
     for (const d of makeable) {

@@ -24,6 +24,7 @@ import {
   COAL,
   CRYSTAL,
   DIRT,
+  DYNAMITE,
   FIRE,
   GLASS,
   GLITTER,
@@ -778,6 +779,19 @@ export const DISCOVERIES: readonly Discovery[] = [
     hint: 'Something small and alive tunnels up out of the earth.',
     clue: 'Bury an animal deep in dirt.',
     description: 'Hatches into a long, low wiener dog that digs holes.',
+  },
+  {
+    key: 'dynamite',
+    material: DYNAMITE,
+    name: 'Dynamite',
+    kind: 'material',
+    tier: 6,
+    from: ['gunpowder', 'clay'],
+    colors: ['#d8343c', '#efe2c0', '#961c24'],
+    recipe: 'Gunpowder goes off packed tight in clay.',
+    hint: 'Tame the black powder: wrap it in soft earth, then light it.',
+    clue: 'Bury gunpowder in clay, then set it off with fire or lava.',
+    description: 'One stick per tap. Its fuse burns for 3 seconds, then it blows a big crater.',
   },
 ];
 

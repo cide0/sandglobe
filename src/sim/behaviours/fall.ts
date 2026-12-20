@@ -1,10 +1,13 @@
 import { swapCells, type Grid } from '../grid';
-import { DENSITY, EMPTY, FAMILY, FAMILY_LIQUID, FAMILY_POWDER, FLUID } from '../materials';
+import { DENSITY, EMPTY, FAMILY, FAMILY_LIQUID, FAMILY_POWDER, FLUID, STEADY } from '../materials';
 import { MAX_SPEED, SINK_CHANCE, type Down, type Gravity } from '../motion';
 import type { Rng } from '../../util/rng';
 import { canEnter, fly } from './fly';
 
 export { canEnter };
+
+/** Top falling speed of a steady material (cells per tick): just short of flying. */
+const STEADY_FALL = 0.9;
 
 /** move() result: the cell could not fall (it rests on something solid or as heavy). */
 export const FALL_BLOCKED = -1;
@@ -75,8 +78,18 @@ export function move(g: Grid, rng: Rng, m: Gravity, d: Down, i: number, t: numbe
   }
 
   if (tb === EMPTY) {
-    vx[i] = ux + m.gx;
-    vy[i] = uy + m.gy;
+    let nx = ux + m.gx;
+    let ny = uy + m.gy;
+    if (STEADY[t] === 1) {
+      const s2 = nx * nx + ny * ny;
+      if (s2 > STEADY_FALL * STEADY_FALL) {
+        const k = STEADY_FALL / Math.sqrt(s2);
+        nx *= k;
+        ny *= k;
+      }
+    }
+    vx[i] = nx;
+    vy[i] = ny;
     swapCells(g, i, below);
     return below;
   }

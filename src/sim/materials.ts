@@ -9,7 +9,8 @@
 export type Family = 'empty' | 'static' | 'powder' | 'solid' | 'liquid' | 'gas';
 
 /** How the renderer draws a material beyond its palette. */
-export type Effect = 'none' | 'glow' | 'flicker' | 'glitter' | 'aether' | 'twinkle' | 'pulse';
+export type Effect =
+  'none' | 'glow' | 'flicker' | 'glitter' | 'aether' | 'twinkle' | 'pulse' | 'fuse';
 
 export interface Material {
   readonly id: number;
@@ -68,6 +69,11 @@ export interface Material {
   readonly explosive: boolean;
   /** What a hard knock against the glass breaks it into (stone → gravel), or 0. */
   readonly shatter: number;
+  /**
+   * Falls a steady cell per tick and never picks up flying speed by falling alone, so
+   * it lands in one piece (a stick of dynamite). A shake still throws it.
+   */
+  readonly steady: boolean;
 
   // Gases. See behaviours/gas.ts.
   /** Life in ticks: life plus up to lifeSpread more. */
@@ -155,6 +161,9 @@ export const SQUIRREL_EGG = 64;
 export const FISH_ROE = 65;
 export const DOG_EGG = 66;
 
+/** Dropped one stick per tap; its fuse burns 3 s, then it blasts a crater (see dynamite.ts). */
+export const DYNAMITE = 67;
+
 /** "Never": a threshold no temperature reaches. */
 const NEVER_HOT = 32000;
 const NEVER_COLD = -32000;
@@ -183,6 +192,7 @@ const BASE = {
   buriedTo: 0,
   explosive: false,
   shatter: 0,
+  steady: false,
   life: 0,
   lifeSpread: 0,
   rise: 0,
@@ -801,6 +811,29 @@ const ENTRIES: Entry[] = [
   egg(SQUIRREL_EGG, 'squirrel egg', ['#c8946a', '#e8b88e', '#a07450']),
   egg(FISH_ROE, 'fish roe', ['#f4a46a', '#ffd0a0', '#d87a3a']),
   egg(DOG_EGG, 'dog egg', ['#f0dcc0', '#b0562a', '#ffffff', '#d4bc98']),
+  powder({
+    // Stands like a stick (it never slides); shades are set per cell by dynamite.ts:
+    // red, dark red, highlight, shadow, paper band, fuse cord, burning tip, red.
+    id: DYNAMITE,
+    name: 'dynamite',
+    density: 130,
+    friction: 1,
+    palette: [
+      '#d8343c',
+      '#c02a32',
+      '#f2707a',
+      '#961c24',
+      '#efe2c0',
+      '#4a3a2a',
+      '#ffd84a',
+      '#d8343c',
+    ],
+    effect: 'fuse',
+    conduct: 0.15,
+    igniteAt: 150,
+    explosive: true,
+    steady: true,
+  }),
 ];
 
 export const MATERIALS: readonly Material[] = ENTRIES.map((e) => ({ ...BASE, ...e }));
@@ -861,6 +894,7 @@ export const BURN_LIFE = Uint8Array.from(MATERIALS, (m) => m.burnLife);
 export const BURIED_TO = Uint8Array.from(MATERIALS, (m) => m.buriedTo);
 export const EXPLOSIVE = Uint8Array.from(MATERIALS, (m) => (m.explosive ? 1 : 0));
 export const SHATTER = Uint8Array.from(MATERIALS, (m) => m.shatter);
+export const STEADY = Uint8Array.from(MATERIALS, (m) => (m.steady ? 1 : 0));
 
 export const GAS_LIFE = Uint8Array.from(MATERIALS, (m) => m.life);
 export const GAS_LIFE_SPREAD = Uint8Array.from(MATERIALS, (m) => m.lifeSpread);
@@ -877,6 +911,7 @@ export const EFFECT_GLITTER = 3;
 export const EFFECT_AETHER = 4;
 export const EFFECT_TWINKLE = 5;
 export const EFFECT_PULSE = 6;
+export const EFFECT_FUSE = 7;
 const EFFECT_CODES: Record<Effect, number> = {
   none: EFFECT_NONE,
   glow: EFFECT_GLOW,
@@ -885,5 +920,6 @@ const EFFECT_CODES: Record<Effect, number> = {
   aether: EFFECT_AETHER,
   twinkle: EFFECT_TWINKLE,
   pulse: EFFECT_PULSE,
+  fuse: EFFECT_FUSE,
 };
 export const EFFECT = Uint8Array.from(MATERIALS, (m) => EFFECT_CODES[m.effect]);

@@ -1,6 +1,7 @@
 import { SPECIES_OF_EGG } from '../creatures/species';
 import { eggFrame } from '../render/sprites';
-import { MATERIALS } from '../sim/materials';
+import { STICK_ICON, stickShade } from '../sim/dynamite';
+import { DYNAMITE, MATERIALS } from '../sim/materials';
 import { Rng } from '../util/rng';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -154,6 +155,22 @@ export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement 
         ),
       () => {},
     );
+    return c;
+  }
+  if (material === DYNAMITE) {
+    // The stick itself, as it stands in the globe.
+    c.classList.add('egg');
+    const w = STICK_ICON[0].length;
+    const x0 = Math.floor((pixels - w) / 2);
+    const y0 = Math.floor((pixels - STICK_ICON.length) / 2);
+    STICK_ICON.forEach((row, y) => {
+      for (let x = 0; x < w; x++) {
+        const s = stickShade(row[x]);
+        if (s < 0) continue;
+        ctx.fillStyle = palette[s];
+        ctx.fillRect(x0 + x, y0 + y, 1, 1);
+      }
+    });
     return c;
   }
   const rng = new Rng(material * 7919 + 1);

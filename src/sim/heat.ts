@@ -1,12 +1,16 @@
 import { placeCell } from './brush';
+import { blast, burnFuse, stickCentre } from './dynamite';
 import { reportCreated, type SimEvents } from './events';
 import { FLAG_ANCHORED, type Grid } from './grid';
 import {
   BURIED_TO,
+  BRICK,
   BURN_LIFE,
+  CLAY,
   COLD_AT,
   COLD_TO,
   CONDUCT,
+  DYNAMITE,
   EMPTY,
   EXPLOSIVE,
   FAMILY,
@@ -14,6 +18,7 @@ import {
   FAMILY_LIQUID,
   FAMILY_POWDER,
   FIRE,
+  GUNPOWDER,
   HOT_ALT,
   HOT_ALT_CHANCE,
   HOT_AT,
@@ -46,6 +51,11 @@ const BLAST_CHAIN = 2.5;
 const BLAST_HEAT = 900;
 /** Chance an empty cell in a blast fills with a spark. */
 const BLAST_SPARKS = 0.3;
+/**
+ * Gunpowder that goes off with at least this share of its blast packed with clay
+ * (or brick) discovers dynamite: clay tames the powder, as Nobel's earth did.
+ */
+export const CLAY_PACKED = 0.4;
 
 /**
  * One heat pass at sim tick `tick`. In a single scan, each cell trades heat with its
@@ -112,6 +122,10 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
       }
       temp[i] = ti;
       if (a <= WALL) continue;
+      if (a === DYNAMITE && burnFuse(g, rng, i)) {
+        setOff(g, rng, events, x, y);
+        continue;
+      }
 
       // Changes of state.
       if (ti >= HOT_AT[a]) {
@@ -120,7 +134,9 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
       } else if (ti <= COLD_AT[a]) {
         change(g, rng, events, i, COLD_TO[a], ti);
       } else if (ti >= IGNITE_AT[a]) {
-        if (EXPLOSIVE[a] === 1) {
+        if (a === DYNAMITE) {
+          setOff(g, rng, events, x, y);
+        } else if (EXPLOSIVE[a] === 1) {
           explode(g, rng, events, x, y);
         } else if (touchesAir(type, i, size)) {
           change(g, rng, events, i, FIRE, ti);
@@ -131,6 +147,13 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
       }
     }
   }
+}
+
+/** Dynamite at (x, y) goes off: the whole stick blasts from its middle; a lone bit only pops. */
+function setOff(g: Grid, rng: Rng, events: SimEvents, x: number, y: number): void {
+  const c = stickCentre(g, x, y);
+  if (c < 0) explode(g, rng, events, x, y);
+  else blast(g, rng, events, c % g.size, (c / g.size) | 0);
 }
 
 /** Turns cell i into material m at temperature ti (fire keeps its own heat), reporting it. */
@@ -163,10 +186,15 @@ function touchesAir(type: Uint8Array, i: number, size: number): boolean {
  * A gunpowder blast at (cx, cy): sparks fill the air round it, nearby gunpowder goes
  * off with it and the rest is heated so the blast runs on through a pile, and loose
  * material is kicked outward (the glass contains it). Anchored structures stay.
+ * Dynamite in reach is heated to go off with its own, bigger blast. A blast packed
+ * in clay reports dynamite made (its discovery).
  */
 export function explode(g: Grid, rng: Rng, events: SimEvents, cx: number, cy: number): void {
   const { type, temp, mask, vx, vy, flags, size } = g;
   const r = BLAST_RADIUS;
+  const powder = type[cy * size + cx] === GUNPOWDER;
+  let inside = 0;
+  let clay = 0;
   for (let dy = -r; dy <= r; dy++) {
     const y = cy + dy;
     if (y < 0 || y >= size) continue;
@@ -178,9 +206,11 @@ export function explode(g: Grid, rng: Rng, events: SimEvents, cx: number, cy: nu
       const j = y * size + x;
       if (mask[j] === 0) continue;
       const t = type[j];
+      inside++;
+      if (t === CLAY || t === BRICK) clay++;
       const dist = Math.sqrt(d2);
       if (EXPLOSIVE[t] === 1) {
-        if (dist <= BLAST_CHAIN) placeCell(g, j, SPARK, rng.next());
+        if (dist <= BLAST_CHAIN && t !== DYNAMITE) placeCell(g, j, SPARK, rng.next());
         else if (temp[j] < BLAST_HEAT) temp[j] = BLAST_HEAT;
       } else if (t === EMPTY) {
         if (rng.chance(BLAST_SPARKS)) placeCell(g, j, SPARK, rng.next());
@@ -202,4 +232,5 @@ export function explode(g: Grid, rng: Rng, events: SimEvents, cx: number, cy: nu
   const c = cy * size + cx;
   if (type[c] !== SPARK) placeCell(g, c, SPARK, rng.next());
   reportCreated(events, SPARK, c);
+  if (powder && clay >= inside * CLAY_PACKED) reportCreated(events, DYNAMITE, c);
 }

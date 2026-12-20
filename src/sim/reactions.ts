@@ -12,6 +12,7 @@ import {
   CLAY,
   COAL,
   DIRT,
+  DYNAMITE,
   EMPTY,
   EXPLOSIVE,
   FIRE,
@@ -141,9 +142,9 @@ export const REACTIONS: readonly Reaction[] = [
   ...ignites(LAVA, [CACTUS], 0.05),
   ...ignites(SPARK, [...QUICK_FUELS, ...SLOW_FUELS], 0.5),
   // Anything burning sets gunpowder off (transmute turns "catches fire" into a blast).
-  ...ignites(FIRE, [GUNPOWDER], 0.9),
-  ...ignites(SPARK, [GUNPOWDER], 0.9),
-  ...ignites(LAVA, [GUNPOWDER], 0.9),
+  ...ignites(FIRE, [GUNPOWDER, DYNAMITE], 0.9),
+  ...ignites(SPARK, [GUNPOWDER, DYNAMITE], 0.9),
+  ...ignites(LAVA, [GUNPOWDER, DYNAMITE], 0.9),
   // Water puts fire out.
   { a: FIRE, b: WATER, chance: 0.5, toA: SMOKE, toB: STEAM },
   { a: FIRE, b: SALT_WATER, chance: 0.5, toA: SMOKE, toB: STEAM },

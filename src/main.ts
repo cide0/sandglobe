@@ -116,6 +116,10 @@ function frame(now: number): void {
     else pointer.apply(world);
     step(world);
     drainCreated(world.events, onCreated);
+    if (world.events.blasts > 0) {
+      ball.jolt(world.events.blasts);
+      world.events.blasts = 0;
+    }
     debug?.recordTick(performance.now() - t0);
     accumulator -= TICK_MS;
     ticks++;
