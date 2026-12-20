@@ -62,10 +62,10 @@ export interface ToolbarActions {
 const TURN_KEY_STEP = Math.PI / 12;
 
 /**
- * The toolbar: the Discovery / Sandbox switch on a row of its own; a row with the
- * material search, Scenes, the Discovery book (with the count found) and the menu; a
+ * The toolbar: the Discovery / Sandbox switch and the menu on a row of their own; a
  * tool row with brush size, eraser, Clear, Reset (stand the globe upright)
- * and (on phones) the Motion switch; then the material swatches and locked "?"
+ * and (on phones) the Motion switch; a row with the material search, Scenes and the
+ * Discovery book (with the count found); then the material swatches and locked "?"
  * slots, the only part that scrolls. In landscape the two button rows flow together
  * in one grid.
  * The current material (large, with its name) floats over the top of the globe.
@@ -114,9 +114,13 @@ export class Toolbar {
     this.bookButton = button('tool', '0/0', 'Discovery book');
     this.bookButton.prepend(bookIcon());
     this.bookButton.addEventListener('click', () => actions.book());
-    const menu = button('tool', 'Menu', 'Menu: share, backup, restore and reset');
+    const menu = button('tool menu', 'Menu', 'Menu: share, backup, restore and reset');
     menu.prepend(menuIcon());
     menu.addEventListener('click', () => actions.menu());
+    // The menu sits beside the switch, outside its "Mode" group.
+    const modeRow = document.createElement('div');
+    modeRow.className = 'mode-row';
+    modeRow.append(modes, menu);
 
     // The search box filters the palette by name as you type.
     const find = document.createElement('label');
@@ -141,9 +145,9 @@ export class Toolbar {
     scenes.prepend(scenesIcon());
     scenes.addEventListener('click', () => actions.scenes());
 
-    const top = document.createElement('div');
-    top.className = 'top-row';
-    top.append(find, scenes, this.bookButton, menu);
+    const searchRow = document.createElement('div');
+    searchRow.className = 'search-row';
+    searchRow.append(find, scenes, this.bookButton);
 
     this.palette = document.createElement('div');
     const palette = this.palette;
@@ -188,8 +192,8 @@ export class Toolbar {
 
     const controls = document.createElement('div');
     controls.className = 'controls';
-    controls.append(top, row);
-    bar.append(modes, controls, palette);
+    controls.append(row, searchRow);
+    bar.append(modeRow, controls, palette);
     parent.append(bar);
     stage.append(this.current);
 

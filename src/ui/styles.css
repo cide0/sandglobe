@@ -5,6 +5,7 @@
   --line: #2b4566;
   --shadow: #0a0e1a;
   --selected: #f4fbff;
+  --material-w: 76px;
 }
 
 * {
@@ -88,6 +89,8 @@ body {
 .palette {
   display: flex;
   gap: 8px;
+  /* A little more room between the buttons above and the materials. */
+  margin-top: 6px;
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -198,11 +201,17 @@ body {
   white-space: nowrap;
 }
 
-/* The Discovery / Sandbox switch: a row of its own, the two buttons set well apart
-   so the lit one stands out. */
+/* The Discovery / Sandbox switch and the menu: a row of their own. The menu is a
+   square like the book, so in landscape the right-hand column lines up. */
+.mode-row,
 .modes {
   display: flex;
-  gap: 16px;
+  gap: 8px;
+}
+
+.modes {
+  flex: 1;
+  min-width: 0;
 }
 
 .modes .tool {
@@ -223,8 +232,8 @@ body {
   gap: inherit;
 }
 
-/* Then the search box, Scenes, the book and the menu. */
-.top-row {
+/* Under the tools: the search box, Scenes and the book. */
+.search-row {
   display: flex;
   gap: 8px;
   align-items: stretch;
@@ -293,18 +302,38 @@ body {
   white-space: nowrap;
 }
 
-.top-row > .tool {
+.search-row > .tool,
+.mode-row > .tool.menu {
+  width: 56px;
   min-height: 44px;
 }
 
-.top-row > .tool .icon {
+.search-row > .tool .icon,
+.mode-row > .tool.menu .icon {
   width: 24px;
   height: 24px;
 }
 
-/* Material swatches: a dot on new ones until first used; locked "?" slots. */
+/* Material swatches: a dot on new ones until first used; locked "?" slots.
+   Every one is the same size, wide enough for the longest word ("Gunpowder") and
+   tall enough for a two-line name ("Mushroom spores")
+   with at least --pad above the swatch and below the text; the swatch and name
+   sit in the middle, so the space above and below is always even. */
 .tool.material {
+  --pad: 6px;
+  --name-line: 12px;
+
   position: relative;
+  width: var(--material-w);
+  /* border, padding, swatch, gap, two lines of name */
+  height: calc(2 * 2px + 2 * var(--pad) + 32px + 3px + 2 * var(--name-line));
+  padding: var(--pad) 2px;
+}
+
+.tool.material .label {
+  max-width: 100%;
+  line-height: var(--name-line);
+  text-align: center;
 }
 
 .tool.fresh::after {
@@ -742,8 +771,9 @@ body {
     flex-direction: row;
   }
 
-  /* Four columns: the mode switch spans them all; the search, book, menu and tools
-     stay put; only the materials scroll. */
+  /* Four columns of buttons: the mode switch and the menu span them all; the tools,
+     then the search, Scenes and book, stay put. Under them three columns of
+     materials, as wide as the four above, are the only part that scrolls. */
   #toolbar {
     width: auto;
     max-width: none;
@@ -755,40 +785,41 @@ body {
     overflow: hidden;
   }
 
-  /* The search, Scenes, book and menu, then the tools, flow on in one grid. */
-  .controls,
-  .palette {
+  /* The tools, then the search, Scenes and book, flow on in one grid. */
+  .controls {
     flex: none;
     display: grid;
     grid-template-columns: repeat(4, 56px);
-  }
-
-  .controls {
     gap: 8px;
   }
 
-  .controls > .top-row,
+  .controls > .search-row,
   .controls > .tool-row {
     display: contents;
   }
 
+  /* 3 × 76 + 2 × 10 = 248, the width of the four button columns. */
   .palette {
     flex: 0 1 auto;
+    display: grid;
+    grid-template-columns: repeat(3, var(--material-w));
+    gap: 8px 10px;
     min-height: 0;
     /* Room at the sides and bottom for the pressed shadow and the focus ring; none
-       on top, so scrolled swatches stop cleanly under the tool row. */
-    margin: 0 -8px -8px;
+       on top, so scrolled swatches stop cleanly under the buttons. */
+    margin: 6px -8px -8px;
     padding: 0 8px 8px;
     overflow: hidden auto;
     overscroll-behavior: contain;
   }
 
-  .modes {
+  .mode-row {
     flex: none;
   }
 
+  /* Always at the start of a row, even after a fifth tool (Motion on phones). */
   .search {
-    grid-column: span 2;
+    grid-column: 1 / span 2;
   }
 
   .no-match {
