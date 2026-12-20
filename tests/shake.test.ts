@@ -153,7 +153,7 @@ describe('shaking the globe', () => {
     }
     // A few grains can stay perched on the glass above the waterline; nearly all sink.
     expect(sandAboveWater).toBeLessThan(sand * 0.02);
-  });
+  }, 20_000); // about 3 s alone; slower while the other test files run alongside
 
   it('never leaves the ball or loses a cell, however hard it is shaken', () => {
     const w = world(96, 9);

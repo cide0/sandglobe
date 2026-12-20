@@ -1,7 +1,8 @@
 import { placeCell } from './brush';
+import { burnSurface, lightSurface, touchesFlame } from './burning';
 import { blast, burnFuse, stickCentre } from './dynamite';
 import { reportCreated, type SimEvents } from './events';
-import { FLAG_ANCHORED, type Grid } from './grid';
+import { FLAG_ANCHORED, FLAG_BURNING, type Grid } from './grid';
 import {
   BURIED_TO,
   BRICK,
@@ -25,6 +26,7 @@ import {
   HOT_TO,
   IGNITE_AT,
   INV_CAPACITY,
+  POOL_FIRE,
   SOURCE,
   SOURCE_COLD,
   SOURCE_HOT,
@@ -62,13 +64,13 @@ export const CLAY_PACKED = 0.4;
  * right and lower neighbours (so by the time a cell is reached, all four of its
  * exchanges have happened), drifts towards the ball's temperature (the glass cools
  * the ball, or a cold scene chills it), and then changes with its temperature: melting, boiling, freezing, catching
- * fire, baking when buried, or exploding. Fire and sparks stay at their own heat;
+ * fire, baking when buried, or exploding. A burning pool's surface burns here too (burning.ts). Fire and sparks stay at their own heat;
  * snow pulls itself back to its own cold unless warmed right past melting; lava
  * drifts back to its own heat, so only something cold enough makes it set.
  * Rounding is dithered by a hash of the cell and the tick, so small flows still move.
  */
 export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): void {
-  const { type, temp, mask, rowMin, rowMax, size } = g;
+  const { type, temp, flags, mask, rowMin, rowMax, size } = g;
   const ambient = g.scene.ambient;
   const salt = Math.imul(tick, 0x2c1b3c6d);
   for (let y = 0; y < size; y++) {
@@ -126,6 +128,14 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
         setOff(g, rng, events, x, y);
         continue;
       }
+      if (POOL_FIRE[a] === 1) {
+        // A pool (oil) burns on its open surface, and a flame touching it lights it.
+        if ((flags[i] & FLAG_BURNING) !== 0) {
+          burnSurface(g, rng, events, i);
+          continue;
+        }
+        if (touchesFlame(type, i, size) && lightSurface(g, i)) continue;
+      }
 
       // Changes of state.
       if (ti >= HOT_AT[a]) {
@@ -138,6 +148,8 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
           setOff(g, rng, events, x, y);
         } else if (EXPLOSIVE[a] === 1) {
           explode(g, rng, events, x, y);
+        } else if (POOL_FIRE[a] === 1) {
+          lightSurface(g, i); // only its open surface burns (burning.ts)
         } else if (touchesAir(type, i, size)) {
           change(g, rng, events, i, FIRE, ti);
           g.life[i] = BURN_LIFE[a];

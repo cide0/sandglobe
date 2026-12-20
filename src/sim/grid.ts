@@ -8,6 +8,10 @@ export const ROOM_TEMP = 20;
 /** Bits in grid.flags. */
 export const FLAG_UPDATED = 1;
 export const FLAG_WET = 2;
+/**
+ * A pool (oil) burning on its surface; on a fire cell, a flame off such a pool, which
+ * leaves no ash (see burning.ts).
+ */
 export const FLAG_BURNING = 4;
 /** Liquids: set while the cell is flowing left, so a stream keeps its direction. */
 export const FLAG_FLOW_LEFT = 8;

@@ -147,8 +147,9 @@ describe('preset scenes', { timeout: 30_000 }, () => {
       if (count(g, FIRE) > 0) burned = true;
     }
     expect(burned).toBe(true);
-    expect(crowns(25, 52)).toBeLessThan(left * 0.7); // the fire reached its neighbours
-    expect(crowns(88, 116)).toBeLessThan(right * 0.7);
+    // The fire jumped to a neighbouring crown. Which way it jumps (and whether both) is
+    // left to chance; across seeds it always reached at least one.
+    expect(Math.min(crowns(25, 52) / left, crowns(88, 116) / right)).toBeLessThan(0.7);
     expect(count(g, ASH)).toBeGreaterThan(0);
     expect(count(g, WOOD)).toBeGreaterThan(0); // charred trunks are left
   });

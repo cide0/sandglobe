@@ -65,6 +65,12 @@ export interface Material {
   readonly igniteAt: number;
   readonly burnLife: number;
   readonly buriedTo: number;
+  /**
+   * Liquids: burns only where it lies open to the air, as a flame on its surface that
+   * eats it a layer at a time (oil), instead of turning to fire; burnLife is then how
+   * long each surface cell burns. See burning.ts.
+   */
+  readonly poolFire: boolean;
   /** Explodes instead of burning (gunpowder). */
   readonly explosive: boolean;
   /** What a hard knock against the glass breaks it into (stone → gravel), or 0. */
@@ -190,6 +196,7 @@ const BASE = {
   igniteAt: NEVER_HOT,
   burnLife: 0,
   buriedTo: 0,
+  poolFire: false,
   explosive: false,
   shatter: 0,
   steady: false,
@@ -543,7 +550,8 @@ const ENTRIES: Entry[] = [
     palette: ['#5a4a2c', '#4f4026', '#3a2f1c', '#2a2214'],
     conduct: 0.2,
     igniteAt: 180,
-    burnLife: 50,
+    burnLife: 160,
+    poolFire: true,
   }),
   liquid({
     id: SLIME,
@@ -892,6 +900,7 @@ export const COLD_TO = Uint8Array.from(MATERIALS, (m) => m.coldTo);
 export const IGNITE_AT = Int16Array.from(MATERIALS, (m) => m.igniteAt);
 export const BURN_LIFE = Uint8Array.from(MATERIALS, (m) => m.burnLife);
 export const BURIED_TO = Uint8Array.from(MATERIALS, (m) => m.buriedTo);
+export const POOL_FIRE = Uint8Array.from(MATERIALS, (m) => (m.poolFire ? 1 : 0));
 export const EXPLOSIVE = Uint8Array.from(MATERIALS, (m) => (m.explosive ? 1 : 0));
 export const SHATTER = Uint8Array.from(MATERIALS, (m) => m.shatter);
 export const STEADY = Uint8Array.from(MATERIALS, (m) => (m.steady ? 1 : 0));

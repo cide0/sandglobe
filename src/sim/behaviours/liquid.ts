@@ -1,5 +1,5 @@
 import { FLAG_FLOW_LEFT, swapCells, type Grid } from '../grid';
-import { DISPERSION, EMPTY, VISCOSITY } from '../materials';
+import { DISPERSION, VISCOSITY } from '../materials';
 import type { Down, Gravity } from '../motion';
 import type { Rng } from '../../util/rng';
 import { canEnter, move, FALL_BLOCKED } from './fall';
@@ -9,7 +9,9 @@ const SHIMMER_CHANCE = 0.04;
 
 /**
  * Liquids (water, ...): fall or fly like a powder, then slide diagonally, then spread
- * sideways (perpendicular to "down") up to `dispersion` cells. Each cell keeps flowing
+ * sideways (perpendicular to "down") up to `dispersion` cells. A lighter fluid counts
+ * as room to flow into, just like air: slime that has sunk under water spreads out
+ * along the bottom as it would in air, and oil spreads over water. Each cell keeps flowing
  * the same way until it is blocked (FLAG_FLOW_LEFT means towards sideB, which is left
  * when gravity points down), which levels a pool out quickly.
  * Viscosity is the chance a resting cell skips its slide or spread this tick: a thick
@@ -44,7 +46,7 @@ export function updateLiquid(g: Grid, rng: Rng, m: Gravity, d: Down, i: number, 
   // Sideways: the flow direction, then the other way.
   const reach = (DISPERSION[t] * m.spread) | 0;
   for (let attempt = 0; attempt < 2; attempt++) {
-    const dest = spread(type, i, towardsB ? d.sideB : d.sideA, d.down, reach);
+    const dest = spread(type, t, i, towardsB ? d.sideB : d.sideA, d.down, reach);
     if (dest !== i) {
       step(g, rng, i, dest, towardsB);
       return;
@@ -56,16 +58,24 @@ export function updateLiquid(g: Grid, rng: Rng, m: Gravity, d: Down, i: number, 
 }
 
 /**
- * The farthest empty cell up to `reach` steps from i along `side`, stopping early
- * above a drop (along `down`) so the liquid pours over ledges. Returns i if blocked.
+ * The farthest cell liquid t can flow into (empty, or a lighter fluid) up to `reach`
+ * steps from i along `side`, stopping early above a drop (along `down`) so the
+ * liquid pours over ledges. Returns i if blocked.
  */
-function spread(type: Uint8Array, i: number, side: number, down: number, reach: number): number {
+function spread(
+  type: Uint8Array,
+  t: number,
+  i: number,
+  side: number,
+  down: number,
+  reach: number,
+): number {
   let dest = i;
   for (let k = 1; k <= reach; k++) {
     const next = i + side * k;
-    if (type[next] !== EMPTY) break;
+    if (!canEnter(type, t, next)) break;
     dest = next;
-    if (type[next + down] === EMPTY) break;
+    if (canEnter(type, t, next + down)) break;
   }
   return dest;
 }

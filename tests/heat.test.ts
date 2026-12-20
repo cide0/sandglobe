@@ -183,6 +183,26 @@ describe('gunpowder', () => {
 });
 
 describe('liquids layer by density', () => {
+  it('a liquid sunk under another still spreads out flat', () => {
+    const w = world(64, 13);
+    const g = w.grid;
+    fillRect(w, 8, 46, 56, 58, WATER);
+    run(w, 100);
+    fillRect(w, 28, 20, 36, 30, SLIME); // a lump dropped in the middle
+    run(w, 1500);
+    // The slime lies in a flat layer along the bottom, not a heap under the water.
+    let lo = 64;
+    let hi = 0;
+    for (let x = 0; x < 64; x++) {
+      const y = topOf(g, x, SLIME);
+      if (y < 0) continue;
+      lo = Math.min(lo, x);
+      hi = Math.max(hi, x);
+    }
+    expect(hi - lo).toBeGreaterThan(24);
+    expect(topOf(g, 32, SLIME)).toBeGreaterThan(54);
+  });
+
   it('floats oil on water and sinks honey under it', () => {
     const w = world(64, 12);
     fillRect(w, 8, 50, 56, 60, OIL);

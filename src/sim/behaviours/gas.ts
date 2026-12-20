@@ -1,6 +1,7 @@
 import { placeCell } from '../brush';
+import { POOL_SMOKE } from '../burning';
 import { reportCreated, type SimEvents } from '../events';
-import { emptyCell, FLAG_UPDATED, swapCells, type Grid } from '../grid';
+import { emptyCell, FLAG_BURNING, FLAG_UPDATED, swapCells, type Grid } from '../grid';
 import {
   DECAY_A,
   DECAY_A_CHANCE,
@@ -41,7 +42,17 @@ export function updateGas(
   if (--life[i] === 0) {
     const r = rng.float();
     const pa = DECAY_A_CHANCE[t];
-    const to = r < pa ? DECAY_A[t] : r < pa + DECAY_B_CHANCE[t] ? DECAY_B[t] : EMPTY;
+    // A flame off a burning pool (burning.ts) leaves a little smoke, never ash.
+    const to =
+      (g.flags[i] & FLAG_BURNING) !== 0
+        ? r < pa * POOL_SMOKE
+          ? DECAY_A[t]
+          : EMPTY
+        : r < pa
+          ? DECAY_A[t]
+          : r < pa + DECAY_B_CHANCE[t]
+            ? DECAY_B[t]
+            : EMPTY;
     if (to === EMPTY) {
       emptyCell(g, i);
     } else {

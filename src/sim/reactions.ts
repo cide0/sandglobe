@@ -1,4 +1,5 @@
 import { placeCell } from './brush';
+import { lightSurface } from './burning';
 import { emptyCell, FLAG_CRACK, type Grid } from './grid';
 import { reportCreated, type SimEvents } from './events';
 import {
@@ -15,6 +16,7 @@ import {
   DYNAMITE,
   EMPTY,
   EXPLOSIVE,
+  POOL_FIRE,
   FIRE,
   GLASS,
   GLITTER,
@@ -105,7 +107,9 @@ function ignites(by: number, fuels: number[], chance: number): Reaction[] {
 
 const SEEDS = [GRASS_SEED, FLOWER_SEED, BERRY_SEED, ACORN, PINE_CONE, CACTUS_SEED, MUSHROOM_SPORE];
 const SOFT_PLANTS = [LEAVES, GRASS, DRY_GRASS, STEM, FLOWER, NEEDLES, MUSHROOM, MUSHROOM_CAP];
-const QUICK_FUELS = [OIL, HONEY, BERRIES, SUGAR, SULFUR, DRY_LEAVES, ...SEEDS, ...SOFT_PLANTS];
+/** Pools that burn on their surface (burning.ts); flames and sparks light them in heat.ts. */
+const POOL_FUELS = [OIL];
+const QUICK_FUELS = [HONEY, BERRIES, SUGAR, SULFUR, DRY_LEAVES, ...SEEDS, ...SOFT_PLANTS];
 const SLOW_FUELS = [WOOD, COAL, ROOT];
 const ACID_EATS = [
   DIRT,
@@ -134,8 +138,11 @@ export const REACTIONS: readonly Reaction[] = [
   // Lava melts snow into water, often straight to steam.
   { a: LAVA, b: SNOW, chance: 0.25, toA: LAVA, toB: WATER, altB: STEAM, altBChance: 0.5 },
   ...ignites(LAVA, [...QUICK_FUELS, ...SLOW_FUELS], 0.3),
-  // Fire spreads: fast through oil, seeds and leaves, slowly into wood and coal.
+  // Fire spreads: fast through seeds and leaves, slowly into wood and coal.
   ...ignites(FIRE, QUICK_FUELS, 0.4),
+  // Lava lights oil; only its open surface burns (transmute, burning.ts). A flame or a
+  // spark touching oil lights it at once (heat.ts).
+  ...ignites(LAVA, POOL_FUELS, 0.6),
   ...ignites(FIRE, SLOW_FUELS, 0.03),
   // A cactus burns poorly.
   ...ignites(FIRE, [CACTUS], 0.005),
@@ -272,11 +279,17 @@ function touches(type: Uint8Array, i: number, size: number, m: number): boolean 
 /**
  * Turns cell i into material m (or empties it), reporting m if the cell was something
  * else. The new cell is at least as hot as the old one was (stone from lava glows),
- * and a fire burns as long as what caught fire would.
+ * and a fire burns as long as what caught fire would. A pool (oil) set alight keeps
+ * its material and burns on its surface instead (burning.ts).
  */
 function transmute(g: Grid, rng: Rng, events: SimEvents, i: number, m: number): void {
   const old = g.type[i];
   if (old === m) return;
+  if (m === FIRE && POOL_FIRE[old] === 1) {
+    // A pool (oil) catches only where it lies open to the air, and burns there.
+    lightSurface(g, i);
+    return;
+  }
   if (m === FIRE && EXPLOSIVE[old] === 1) {
     // Heated past lighting, it explodes in this tick's heat pass.
     g.temp[i] = DETONATE;
