@@ -29,6 +29,24 @@ export const DOG = 8;
 export const UNICORN = 9;
 export const SPECIES_COUNT = 10;
 
+/**
+ * Fish come in many kinds: each grown fish has a body form (its sheet in
+ * fish-forms.png) and a colour palette (render/sprites.ts recolours it). A fish's
+ * variant is form * FISH_COLOURS + colour; 0 is the plain blue fish. Fry all share
+ * one shape, but already wear their colours.
+ */
+export const FISH_FORMS = 5;
+export const FISH_COLOURS = 9;
+export const FISH_VARIANTS = FISH_FORMS * FISH_COLOURS;
+
+export function fishForm(variant: number): number {
+  return (variant / FISH_COLOURS) | 0;
+}
+
+export function fishColour(variant: number): number {
+  return variant % FISH_COLOURS;
+}
+
 /** Sprite sheet names, by species (0 is the effects sheet: ghost, sleep, star, wings). */
 export const SHEETS = [
   'effects',

@@ -46,7 +46,7 @@ const motion = MotionInput.available()
   : null;
 const storage = openStorage();
 const progress = new Progress(storage, params.has('unlockAll'));
-const game = new DiscoveryGame(world, renderer, progress, document.body);
+const game = new DiscoveryGame(world, renderer, progress, document.body, stage);
 const toolbar = new Toolbar(app, stage, tools, {
   clear: () => {
     if (clearTicksLeft === 0) clearTicksLeft = CLEAR_TICKS;

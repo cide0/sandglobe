@@ -3,7 +3,7 @@ import { clearGrid, FLAG_ANCHORED, ROOM_TEMP, SCENE_PARAMS, type Grid } from './
 import { EMPTY, FLOWER, MATERIAL_COUNT, START_TEMP } from './materials';
 import { MAX_PLANTS, PLANT_FREE } from './plantTable';
 import type { Rng } from '../util/rng';
-import { ADULT, SPECIES_COUNT } from '../creatures/species';
+import { ADULT, FISH, FISH_VARIANTS, SPECIES_COUNT } from '../creatures/species';
 import { MAX_CREATURES, S_DYING, spawnCreature } from '../creatures/store';
 
 /**
@@ -29,7 +29,8 @@ const PLANT_BYTES = 9;
  * Layout: format byte, grid size (2 bytes, little-endian), the material runs, the
  * aux runs, a plant count byte, then per plant its id and PLANT_BYTES fields, then
  * a count byte of eggs and animals and per one: species, stage, x and y in eighths
- * of a cell (2 bytes each), a bits byte (1 facing right, 2 holding an acorn) and its
+ * of a cell (2 bytes each), a bits byte (1 facing right, 2 holding an acorn, bits
+ * 2–7 its variant: a fish's form and colour; older globes have 0 there) and its
  * age in ticks (varint). They load standing still, at whatever they were doing.
  * Then the scene: its id, its temperature (a signed byte), its script's timer (a
  * zigzag varint), its SCENE_PARAMS points (2 bytes each, signed little-endian), and
@@ -104,7 +105,7 @@ export function encodeGlobe(g: Grid): Uint8Array {
     const x = Math.max(0, Math.min(0xffff, Math.round(c.x[k] * 8)));
     const y = Math.max(0, Math.min(0xffff, Math.round(c.y[k] * 8)));
     out.push(c.species[k], c.stage[k], x & 0xff, x >> 8, y & 0xff, y >> 8);
-    out.push((c.facing[k] > 0 ? 1 : 0) | (c.carry[k] ? 2 : 0));
+    out.push((c.facing[k] > 0 ? 1 : 0) | (c.carry[k] ? 2 : 0) | ((c.variant[k] & 63) << 2));
     pushVarint(out, c.age[k]);
   }
 
@@ -236,6 +237,7 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
     if (s < 0) continue;
     c.age[s] = age;
     c.carry[s] = (bits & 2) !== 0 ? 1 : 0;
+    c.variant[s] = species === FISH && bits >> 2 < FISH_VARIANTS ? bits >> 2 : 0;
     c.cooldown[s] = LOADED_COOLDOWN;
   }
   if (format === 3) return true;

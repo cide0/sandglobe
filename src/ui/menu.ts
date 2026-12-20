@@ -17,6 +17,8 @@ import { createSheet, el, type Sheet } from './dialog';
 export interface MenuActions {
   /** Discoveries were restored or reset: refresh the palette. */
   changed(): void;
+  /** Progress was reset: empty the Discovery globe. */
+  wasReset(): void;
   /** The globe as it is now (sim/snapshot.ts). */
   snapshot(): Uint8Array;
   /** Opens a shared globe from a link or a .sandglobe file's text (it asks first). */
@@ -137,7 +139,11 @@ export class Menu {
     const reset = el('section', 'menu-section');
     reset.append(
       el('h3', '', 'Progress'),
-      el('p', '', 'Start over with the starting six. Your globes are kept.'),
+      el(
+        'p',
+        '',
+        'Start over with the starting six. Your Discovery globe is emptied too; your Sandbox globe is kept.',
+      ),
     );
     this.resetButton = el('button', 'wide danger', 'Reset progress');
     this.resetButton.type = 'button';
@@ -301,6 +307,7 @@ export class Menu {
     this.progress.reset();
     this.code.textContent = this.currentCode();
     this.resetButton.textContent = 'Progress reset';
+    this.actions.wasReset();
     this.actions.changed();
   }
 

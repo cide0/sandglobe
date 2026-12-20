@@ -42,17 +42,21 @@ export class DiscoveryGame {
   private lastProgress = performance.now();
   /** Set while a mode switch is loading the other globe. */
   private switching = false;
+  /** Bumped when progress is reset, so a save started before it can't bring the old globe back. */
+  private resets = 0;
 
   constructor(
     private readonly world: World,
     private readonly renderer: Renderer,
     readonly progress: Progress,
     parent: HTMLElement,
+    stage: HTMLElement,
   ) {
     this.hint = new HintBubble(parent);
     this.book = new Book(progress, (d) => this.hintText(d));
     this.menu = new Menu(progress, {
       changed: () => this.refresh(),
+      wasReset: () => this.emptyDiscoveryGlobe(),
       snapshot: () => encodeGlobe(this.world.grid),
       openGlobe: (text) => void this.shared.show(text),
     });
@@ -61,7 +65,7 @@ export class DiscoveryGame {
       discovery: () => this.mode === 'discovery',
       load: (snapshot) => this.useSnapshot(snapshot),
     });
-    this.celebration = new Celebration(parent);
+    this.celebration = new Celebration(parent, stage);
     this.scenes = new ScenePicker(world.grid.size, {
       hasContents: () => this.hasContents(),
       pick: (scene) => this.useScene(scene),
@@ -113,7 +117,9 @@ export class DiscoveryGame {
     // Another tab saved: take in its discoveries (or its reset) and refresh the palette.
     window.addEventListener('storage', (e) => {
       if (e.key !== SAVE_KEY) return;
+      const resetAt = this.progress.resetAt;
       this.progress.sync();
+      if (this.progress.resetAt !== resetAt) this.emptyDiscoveryGlobe();
       this.refresh();
     });
   }
@@ -213,6 +219,19 @@ export class DiscoveryGame {
     await this.saveGlobe(this.mode);
   }
 
+  /**
+   * Progress was reset (here or in another tab): the Discovery globe is emptied, so
+   * nothing made before the reset is left in it to use. The saved copy is already
+   * gone (Progress.reset); if Discovery is showing, the ball empties at once.
+   */
+  emptyDiscoveryGlobe(): void {
+    this.resets++;
+    if (this.mode !== 'discovery') return;
+    clearGrid(this.world.grid);
+    this.world.events.created.fill(0);
+    this.world.events.any = false;
+  }
+
   /** Replaces the globe with a shared one (already checked), then saves it. */
   private async useSnapshot(snapshot: Uint8Array): Promise<void> {
     if (!decodeGlobe(this.world.grid, snapshot, this.world.rng)) clearGrid(this.world.grid);
@@ -235,8 +254,9 @@ export class DiscoveryGame {
     await this.loadGlobe(mode);
     this.switching = false;
     // Swap the quick snapshot of the globe we left for a compressed one.
+    const resets = this.resets;
     const packed = await packGlobe(bytes);
-    if (this.mode !== old) this.progress.setGlobe(old, packed);
+    if (this.mode !== old && this.resets === resets) this.progress.setGlobe(old, packed);
   }
 
   private clueUnlocked(): boolean {
@@ -257,7 +277,9 @@ export class DiscoveryGame {
   }
 
   private async saveGlobe(mode: Mode): Promise<void> {
+    const resets = this.resets;
     const packed = await packGlobe(encodeGlobe(this.world.grid));
-    if (this.mode === mode && !this.switching) this.progress.setGlobe(mode, packed);
+    if (this.mode === mode && !this.switching && this.resets === resets)
+      this.progress.setGlobe(mode, packed);
   }
 }

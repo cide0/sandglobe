@@ -1,6 +1,7 @@
 // Draws the animal sprite sheets and writes them into public/sprites/ as PNGs:
-// one sheet per species (chick.png, duck.png, ...) and effects.png (ghost, sleep "z",
-// dizzy star, angel wing raised, level and lowered). Run with `npm run sprites`. No dependencies beyond Node itself.
+// one sheet per species (chick.png, duck.png, ...), fish-forms.png (every grown
+// fish's body form) and effects.png (ghost, sleep "z", dizzy star, angel wing
+// raised, level and lowered). Run with `npm run sprites`. No dependencies beyond Node itself.
 //
 // Every frame is 8 art pixels high and 8 wide (12 for the long wiener dog: a
 // species can set `width`), facing right; the game mirrors it to face left.
@@ -37,6 +38,7 @@ const COLORS = {
   N: '#7a849a', // penguin chick grey
   s: '#8ac8ec', // fish light
   S: '#3a80c4', // fish
+  x: '#e8f0f8', // fish stripes and spots
   m: '#2e6a8e', // mallard teal
   h: '#b0562a', // wiener dog red-brown
   j: '#6e3018', // wiener dog ears and paws
@@ -1111,6 +1113,125 @@ const SPECIES = {
   },
 };
 
+/*
+ * The grown fish's body forms (fish-forms.png, one row per form: idle, swim 1, swim
+ * 2, flop, sleep). Form 0 is the plain fish above. The others are drawn in the
+ * plain fish's colours (S fins, s body, x stripes and spots) and the game repaints
+ * them in each of its fish palettes (src/render/sprites.ts). Each form gives its idle
+ * frame without a tail and the three rows its tail fills (columns 0–1); the swim,
+ * flop and sleep frames are made from it.
+ */
+const FISH_FORMS = [
+  {
+    // Striped, like a clownfish.
+    tailRows: [5, 6, 7],
+    body: [
+      '........',
+      '........',
+      '........',
+      '........',
+      '...S....',
+      '..xsxs..',
+      '..xsxse.',
+      '..xsS...',
+    ],
+  },
+  {
+    // Tall, like an angelfish.
+    tailRows: [4, 5, 6],
+    body: [
+      '........',
+      '........',
+      '...S....',
+      '...SS...',
+      '..sxss..',
+      '..sxsse.',
+      '..sxss..',
+      '...SS...',
+    ],
+  },
+  {
+    // Round and spotted, like a pufferfish.
+    tailRows: [4, 5, 6],
+    body: [
+      '........',
+      '........',
+      '........',
+      '...sss..',
+      '..sxsxs.',
+      '..ssxse.',
+      '..xsxss.',
+      '...sSs..',
+    ],
+  },
+  {
+    // Long and thin, with a stripe down its side.
+    tailRows: [5, 6, 7],
+    body: [
+      '........',
+      '........',
+      '........',
+      '........',
+      '....S...',
+      '..sssss.',
+      '..xxxxxe',
+      '...sS...',
+    ],
+  },
+];
+
+/** The tail, top to bottom, in each swim pose (idle, swim 1, swim 2). */
+const TAILS = [
+  ['S.', 'SS', 'S.'],
+  ['.S', 'SS', '.S'],
+  ['S.', '.S', 'S.'],
+];
+
+function withTail(body, tailRows, tail) {
+  return body.map((row, y) => {
+    const t = tailRows.indexOf(y);
+    if (t < 0) return row;
+    const a = tail[t][0] !== '.' ? tail[t][0] : row[0];
+    const b = tail[t][1] !== '.' ? tail[t][1] : row[1];
+    return a + b + row.slice(2);
+  });
+}
+
+/** Turns a frame a quarter turn anticlockwise (head up) and stands it on the bottom row. */
+function standUp(art) {
+  let x0 = F,
+    x1 = -1,
+    y0 = F,
+    y1 = -1;
+  art.forEach((row, y) =>
+    [...row].forEach((ch, x) => {
+      if (ch === '.') return;
+      x0 = Math.min(x0, x);
+      x1 = Math.max(x1, x);
+      y0 = Math.min(y0, y);
+      y1 = Math.max(y1, y);
+    }),
+  );
+  const w = y1 - y0 + 1;
+  const h = x1 - x0 + 1;
+  const left = Math.floor((F - w) / 2);
+  const grid = Array.from({ length: F }, () => Array(F).fill('.'));
+  for (let y = y0; y <= y1; y++)
+    for (let x = x0; x <= x1; x++) {
+      // (x, y) -> column (y - y0), row from the bottom (x - x0) counted up: head (right) on top.
+      const gx = left + (y - y0);
+      const gy = F - 1 - (x - x0);
+      if (gy >= 0 && gy < F && h <= F) grid[gy][gx] = art[y][x];
+    }
+  return grid.map((r) => r.join(''));
+}
+
+function fishFormFrames(form) {
+  const [idle, swim1, swim2] = TAILS.map((t) => withTail(form.body, form.tailRows, t));
+  const sleep = idle.map((row) => row.replace('e', 's'));
+  return [idle, swim1, swim2, standUp(idle), sleep];
+}
+
 const EFFECTS = [
   // A ghost that floats up when an animal dies.
   ['..www...', '.wwwww..', '.wkwkw..', '.wwwww..', '.wwwww..', '.wwwww..', '.w.w.w..', '........'],
@@ -1214,8 +1335,11 @@ for (const [name, s] of Object.entries(SPECIES)) {
   const rows = [s.adult, s.baby, s.eggArt ?? EGG].map((r) => r.map((art) => pad(art, fw)));
   writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name, fw));
 }
+// Every fish form, the plain fish first, one row each.
+const fishRows = [SPECIES.fish.adult, ...FISH_FORMS.map(fishFormFrames)];
+writeFileSync(new URL('fish-forms.png', out), sheet(fishRows, COLS, COLORS, 'fish-forms'));
 // Five frames to a row, like the species sheets.
 const effectRows = [];
 for (let i = 0; i < EFFECTS.length; i += COLS) effectRows.push(EFFECTS.slice(i, i + COLS));
 writeFileSync(new URL('effects.png', out), sheet(effectRows, COLS, COLORS, 'effects'));
-console.log(`Wrote ${Object.keys(SPECIES).length + 1} sprite sheets to public/sprites/`);
+console.log(`Wrote ${Object.keys(SPECIES).length + 2} sprite sheets to public/sprites/`);

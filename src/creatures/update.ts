@@ -8,6 +8,7 @@ import {
   ASH,
   BERRIES,
   BERRY_SEED,
+  CACTUS,
   CHICKEN_EGG,
   CLAY,
   DIRT,
@@ -32,11 +33,15 @@ import {
   MATERIAL_COUNT,
   MOLTEN_GLASS,
   MUD,
+  MUSHROOM,
+  MUSHROOM_CAP,
   NEEDLES,
   PENGUIN_EGG,
+  PINE_CONE,
   SALT_WATER,
   SAND,
   SEAWEED,
+  SEAWEED_SPORE,
   SLIME,
   SNOW,
   SPARK,
@@ -48,6 +53,7 @@ import {
   WOOD,
 } from '../sim/materials';
 import type { Gravity } from '../sim/motion';
+import { ID_MASK } from '../sim/plants';
 import type { Rng } from '../util/rng';
 import {
   ADULT,
@@ -60,6 +66,11 @@ import {
   DOG,
   DUCK,
   EGG,
+  FISH,
+  FISH_COLOURS,
+  FISH_VARIANTS,
+  fishColour,
+  fishForm,
   FLOAT_DEPTH,
   FROG,
   PENGUIN,
@@ -171,6 +182,8 @@ const BREED_RANGE = 16;
 const BREED_EVERY = 30;
 const BREED_CHANCE = BREED_EVERY / 7200;
 const BREED_COOLDOWN = 7200;
+/** A fish fry is a random kind, not a mix of its parents, this often. */
+const FISH_MUTATE = 0.2;
 /** An egg lying still this long counts as resting (for the turtle and penguin egg recipes). */
 const REST_TICKS = 30;
 /** Warm sand, for turtle eggs (°C). */
@@ -190,8 +203,22 @@ const NEAR = 6;
 
 // ---- what cells mean to an animal ----
 
-/** Can't be walked through: the glass and anything solid, but not grass, flowers or leaves. */
+/**
+ * Can't be walked through: the glass and anything solid (1). Growing plants are
+ * scenery the animals pass in front of, so a plant growing round one never traps it:
+ * grass, flowers, leaves, stems, cactus, mushrooms, seaweed and the spores it drops
+ * never block (0), and a
+ * tree's trunk and hanging fruit only while they belong to a plant (2: blocks only
+ * with no plant id in aux, so wood a player poured, or fruit that has fallen, is
+ * still solid). Roots stay solid: they are part of the ground.
+ */
 const BLOCKS = new Uint8Array(MATERIAL_COUNT);
+const BLOCK_SOLID = 1;
+const BLOCK_UNLESS_GROWN = 2;
+/** Seaweed and its spores: in the water they count as that water (see waterAt). */
+const SEA_PLANT = new Uint8Array(MATERIAL_COUNT);
+SEA_PLANT[SEAWEED] = 1;
+SEA_PLANT[SEAWEED_SPORE] = 1;
 /** Leaves and needles: something perching animals stand on. */
 const PERCH = new Uint8Array(MATERIAL_COUNT);
 const LIQUID = new Uint8Array(MATERIAL_COUNT);
@@ -208,8 +235,22 @@ for (let t = 0; t < MATERIAL_COUNT; t++) {
   if (f === FAMILY_POWDER || f === FAMILY_SOLID || f === FAMILY_STATIC) BLOCKS[t] = 1;
   if (f === FAMILY_LIQUID) LIQUID[t] = 1;
 }
-BLOCKS[WALL] = 1;
-for (const t of [GRASS, DRY_GRASS, FLOWER, STEM, LEAVES, NEEDLES, SEAWEED]) BLOCKS[t] = 0;
+BLOCKS[WALL] = BLOCK_SOLID;
+for (const t of [
+  GRASS,
+  DRY_GRASS,
+  FLOWER,
+  STEM,
+  LEAVES,
+  NEEDLES,
+  SEAWEED,
+  SEAWEED_SPORE,
+  CACTUS,
+  MUSHROOM,
+  MUSHROOM_CAP,
+])
+  BLOCKS[t] = 0;
+for (const t of [WOOD, BERRIES, ACORN, PINE_CONE]) BLOCKS[t] = BLOCK_UNLESS_GROWN;
 PERCH[LEAVES] = 1;
 PERCH[NEEDLES] = 1;
 for (const t of [LAVA, FIRE, ACID, MOLTEN_GLASS, SPARK]) DEADLY[t] = 1;
@@ -311,6 +352,8 @@ function egg(k: number): void {
     c.roll[k] = 0;
     c.facing[k] = RNG.chance(0.5) ? 1 : -1;
     c.cooldown[k] = sp === CHICK ? LAY_MIN : BREED_COOLDOWN;
+    // Roe hatches into any kind of fish: a random form and colour.
+    if (sp === FISH) c.variant[k] = RNG.int(FISH_VARIANTS);
   }
 }
 
@@ -459,12 +502,20 @@ function animal(k: number, sp: number): void {
   // Climbing into a branch overhead: it gives up and lets go.
   if (c.state[k] === S_CLIMB && hitTop) c.timer[k] = 1;
 
+  // A squirrel reaching a trunk (which it would otherwise walk past) climbs it.
+  if (
+    sp === SQUIRREL &&
+    walking &&
+    c.ground[k] === 1 &&
+    (c.state[k] === S_WALK || c.state[k] === S_FLEE) &&
+    woodAhead(k) &&
+    !woodInside(k)
+  ) {
+    c.state[k] = S_CLIMB;
+    c.timer[k] = 120 + RNG.int(300);
+    return;
+  }
   if (hitSide && walking) {
-    if (sp === SQUIRREL && woodAhead(k)) {
-      c.state[k] = S_CLIMB;
-      c.timer[k] = 120 + RNG.int(300);
-      return;
-    }
     // A wall too high to step up: hop over it if it can (out of a pit, or out of
     // the water onto a high bank), else turn round.
     const h = c.ground[k] === 1 || sub > 0 ? hopHeight(k, sp, sub) : 0;
@@ -972,11 +1023,22 @@ function breed(k: number, sp: number): void {
     if (b >= 0) {
       count++;
       c.timer[b] = 60;
+      if (sp === FISH) c.variant[b] = fryVariant(c.variant[k], c.variant[o]);
     }
     c.cooldown[k] = BREED_COOLDOWN;
     c.cooldown[o] = BREED_COOLDOWN;
     return;
   }
+}
+
+/**
+ * A fry born to a pair of fish: the form of one parent and the colours of the
+ * other, or now and then (FISH_MUTATE) a kind of its own.
+ */
+function fryVariant(a: number, b: number): number {
+  if (RNG.chance(FISH_MUTATE)) return RNG.int(FISH_VARIANTS);
+  const swap = RNG.chance(0.5);
+  return fishForm(swap ? b : a) * FISH_COLOURS + fishColour(swap ? a : b);
 }
 
 // ---- moving through the grid ----
@@ -995,12 +1057,16 @@ function fits(x: number, y: number): boolean {
   const yb = Math.round(y);
   const y0 = yb - BH + 1;
   if (x0 < 0 || y0 < 0 || x0 + BW > size || yb >= size) return false;
-  const type = G.type;
   for (let yy = y0; yy <= yb; yy++) {
-    for (let i = yy * size + x0, end = i + BW; i < end; i++)
-      if (BLOCKS[type[i]] === 1) return false;
+    for (let i = yy * size + x0, end = i + BW; i < end; i++) if (blocks(i)) return false;
   }
   return true;
+}
+
+/** True if cell i can't be walked through (see BLOCKS). */
+function blocks(i: number): boolean {
+  const b = BLOCKS[G.type[i]];
+  return b === BLOCK_SOLID || (b === BLOCK_UNLESS_GROWN && (G.aux[i] & ID_MASK) === 0);
 }
 
 /** True if there is something to stand on right under the feet. */
@@ -1008,11 +1074,9 @@ function standing(x: number, y: number): boolean {
   const x0 = Math.round(x) - (BW >> 1);
   const yy = Math.round(y) + 1;
   if (yy >= size) return true;
-  const type = G.type;
   for (let xx = x0; xx < x0 + BW; xx++) {
     if (xx < 0 || xx >= size) return true;
-    const t = type[yy * size + xx];
-    if (BLOCKS[t] === 1 || (perch && PERCH[t] === 1)) return true;
+    if (holds(yy * size + xx)) return true;
   }
   return false;
 }
@@ -1029,29 +1093,28 @@ function tipOff(k: number): void {
   const x = Math.round(c.x[k]);
   const yy = Math.round(c.y[k]) + 1;
   if (yy >= size || x < 0 || x >= size) return;
-  const type = G.type;
-  if (holds(type[yy * size + x])) return;
+  if (holds(yy * size + x)) return;
   const x0 = x - (BW >> 1);
   // The held column nearest the middle, on each side.
   let left = 0;
   let right = 0;
   for (let xx = x0; xx < x0 + BW; xx++) {
-    if (xx < 0 || xx >= size || xx === x || !holds(type[yy * size + xx])) continue;
+    if (xx < 0 || xx >= size || xx === x || !holds(yy * size + xx)) continue;
     if (xx < x) left = x - xx;
     else if (right === 0) right = xx - x;
   }
   if ((left === 0) === (right === 0)) return; // held at both sides, or not at all
   const reach = Math.ceil((left || right) * TIP_SLOPE);
   for (let d = 1; d <= reach && yy + d < size; d++) {
-    if (holds(type[(yy + d) * size + x])) return; // a slope it can stand on
+    if (holds((yy + d) * size + x)) return; // a slope it can stand on
   }
   const nx = c.x[k] + (left > 0 ? 0.5 : -0.5);
   if (fits(nx, c.y[k])) c.x[k] = nx;
 }
 
-/** True if a cell holds up the current body (anything solid, and leaves for a percher). */
-function holds(t: number): boolean {
-  return BLOCKS[t] === 1 || (perch && PERCH[t] === 1);
+/** True if cell i holds up the current body (anything solid, and leaves for a percher). */
+function holds(i: number): boolean {
+  return blocks(i) || (perch && PERCH[G.type[i]] === 1);
 }
 
 /**
@@ -1185,17 +1248,32 @@ function wetRows(x: number, y: number): number {
   if (xx < 0 || xx >= size) return 0;
   let n = 0;
   for (let yy = yb; yy > yb - BH && yy >= 0; yy--) {
-    const t = G.type[yy * size + xx];
-    if (LIQUID[t] === 0) break;
+    const t = waterAt(yy * size + xx);
+    if (t === 0) break;
     if (n === 0) wetType = t;
     n++;
   }
   return n;
 }
 
+/**
+ * The liquid at cell i, or 0. Seaweed (or a spore) standing in the water counts as
+ * that water (the liquid above its strand), so a fish in a seaweed bed knows it is
+ * still swimming; a strand left high and dry is not water.
+ */
+function waterAt(i: number): number {
+  const type = G.type;
+  let t = type[i];
+  while (SEA_PLANT[t] === 1 && i >= size) {
+    i -= size;
+    t = type[i];
+  }
+  return LIQUID[t] === 1 ? t : 0;
+}
+
 function liquidAt(x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= size || y >= size) return false;
-  return LIQUID[G.type[y * size + x]] === 1;
+  return waterAt(y * size + x) !== 0;
 }
 
 /** Walking speed on what it stands on or wades in. */
@@ -1288,6 +1366,19 @@ function woodAhead(k: number): boolean {
   const yb = Math.round(c.y[k]);
   for (let y = yb - BH + 1; y <= yb; y++) {
     if (y >= 0 && y < size && G.type[y * size + x] === WOOD) return true;
+  }
+  return false;
+}
+
+/** True if any wood is inside the body (it is standing in front of a trunk). */
+function woodInside(k: number): boolean {
+  const x0 = Math.round(C.x[k]) - (BW >> 1);
+  const yb = Math.round(C.y[k]);
+  for (let y = yb - BH + 1; y <= yb; y++) {
+    if (y < 0 || y >= size) continue;
+    for (let x = x0; x < x0 + BW; x++) {
+      if (x >= 0 && x < size && G.type[y * size + x] === WOOD) return true;
+    }
   }
   return false;
 }

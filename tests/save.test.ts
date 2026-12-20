@@ -91,6 +91,31 @@ describe('save', () => {
     expect(new Progress(store).count).toBe(6);
   });
 
+  it('reset empties the Discovery globe and keeps the Sandbox one', () => {
+    const store = memory();
+    const p = new Progress(store);
+    p.setGlobe('discovery', 'r1:AAAA');
+    p.setGlobe('sandbox', 'r1:BBBB');
+    p.reset();
+    const q = new Progress(store);
+    expect(q.globe('discovery')).toBeUndefined();
+    expect(q.globe('sandbox')).toBe('r1:BBBB');
+  });
+
+  it('a reset in another tab empties this tab’s Discovery globe too', () => {
+    const store = memory();
+    const a = new Progress(store);
+    const b = new Progress(store);
+    b.setGlobe('discovery', 'r1:AAAA', false);
+    const before = b.resetAt;
+    a.reset();
+    b.sync();
+    expect(b.resetAt).not.toBe(before);
+    expect(b.globe('discovery')).toBeUndefined();
+    b.setMode('sandbox'); // b writes: the old globe must not come back
+    expect(new Progress(store).globe('discovery')).toBeUndefined();
+  });
+
   it('keeps discoveries even when the globes do not fit', () => {
     const data = new Map<string, string>();
     const store: KeyValueStore = {

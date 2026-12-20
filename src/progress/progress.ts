@@ -45,6 +45,11 @@ export class Progress {
     return this.data.mode;
   }
 
+  /** When progress was last reset (here or in another tab), 0 if never. */
+  get resetAt(): number {
+    return this.data.resetAt;
+  }
+
   get settings(): Readonly<SaveData['settings']> {
     return this.data.settings;
   }
@@ -104,10 +109,14 @@ export class Progress {
     return added;
   }
 
-  /** Back to the starting set (both globes are kept). */
+  /**
+   * Back to the starting set. The Discovery globe goes too (whatever was made in it
+   * would otherwise be there to use for free); the Sandbox globe is kept.
+   */
   reset(): void {
     this.data.discovered = newSave().discovered;
     this.data.fresh = [];
+    delete this.data.globes.discovery;
     this.data.resetAt = Math.max(Date.now(), this.data.resetAt + 1);
     this.write();
   }
@@ -132,6 +141,7 @@ export class Progress {
     if (stored.resetAt > mine.resetAt) {
       mine.discovered = stored.discovered;
       mine.resetAt = stored.resetAt;
+      delete mine.globes.discovery;
       mine.fresh = mine.fresh.filter((k) => k in mine.discovered);
       return [];
     }

@@ -70,6 +70,8 @@ export interface Creatures {
   readonly wet: Uint8Array;
   /** Fish: the up or down speed it is steering towards. */
   readonly aim: Float32Array;
+  /** Which kind of its species it is (fish: form and colour, see species.ts); 0 is the plain one. */
+  readonly variant: Uint8Array;
 }
 
 export function createCreatures(): Creatures {
@@ -98,6 +100,7 @@ export function createCreatures(): Creatures {
     ground: new Uint8Array(n),
     wet: new Uint8Array(n),
     aim: new Float32Array(n),
+    variant: new Uint8Array(n),
   };
 }
 
@@ -154,6 +157,7 @@ export function spawnCreature(
     c.ground[k] = 0;
     c.wet[k] = 0;
     c.aim[k] = 0;
+    c.variant[k] = 0;
     return k;
   }
   return -1;

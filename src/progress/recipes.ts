@@ -566,7 +566,7 @@ export const DISCOVERIES: readonly Discovery[] = [
     recipe: 'Any seed planted under salt water.',
     hint: 'Plant a garden under the sea.',
     clue: 'Drop a seed into salt water.',
-    description: 'Grow into seaweed that sways in salt water.',
+    description: 'Grow into seaweed that sways in salt or fresh water.',
   },
   {
     key: 'mushroom-spores',
@@ -695,7 +695,7 @@ export const DISCOVERIES: readonly Discovery[] = [
     colors: ['#f4a46a', '#e88a4a', '#ffc08a'],
     recipe: 'Seaweed grows.',
     hint: 'An underwater garden attracts swimmers.',
-    clue: 'Grow seaweed in salt water.',
+    clue: 'Grow seaweed in water.',
     description: 'Hatches into tiny fish.',
   },
 

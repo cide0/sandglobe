@@ -1,6 +1,6 @@
 import { el } from './dialog';
 
-/** How long the "New: …!" banner stays down. */
+/** How long the "New: …!" banner stays up. */
 const BANNER_MS = 2000;
 const SPARKLES = 12;
 /** How far the sparkles fly, in art pixels. */
@@ -26,22 +26,31 @@ export interface Unlock {
 /**
  * The unlock animation: the pixel where the new thing first appeared flashes and
  * throws out a ring of sparkles, a copy of its swatch flies from there into the
- * palette, which bounces, and a banner slides down for 2 seconds ("New: Glass!").
+ * palette, which bounces, and a banner pops up over the top of the globe for
+ * 2 seconds ("New: Glass!").
  * With reduced motion only the banner shows.
  */
 export class Celebration {
   private readonly layer: HTMLElement;
   private readonly banner: HTMLElement;
+  private readonly stage: HTMLElement;
   private readonly queue: Unlock[] = [];
   private showing = false;
 
-  constructor(parent: HTMLElement) {
+  /**
+   * The sparkles cover the whole page (`parent`); the banner sits over the top of
+   * the globe (`stage`), where the current material is shown, which it hides
+   * while it is down.
+   */
+  constructor(parent: HTMLElement, stage: HTMLElement) {
     this.layer = el('div', 'fx');
     this.layer.setAttribute('aria-hidden', 'true');
     this.banner = el('div', 'banner');
     this.banner.setAttribute('role', 'status');
     this.banner.setAttribute('aria-live', 'polite');
-    parent.append(this.layer, this.banner);
+    this.stage = stage;
+    parent.append(this.layer);
+    stage.append(this.banner);
   }
 
   play(u: Unlock): void {
@@ -155,11 +164,13 @@ export class Celebration {
     const u = this.queue.shift();
     if (!u) {
       this.showing = false;
+      this.stage.classList.remove('announcing');
       return;
     }
     this.showing = true;
-    this.banner.replaceChildren(u.swatch(), el('span', '', `New: ${u.name}!`));
+    this.banner.replaceChildren(u.swatch(), el('span', 'name', `New: ${u.name}!`));
     this.banner.classList.add('down');
+    this.stage.classList.add('announcing');
     window.setTimeout(() => {
       this.banner.classList.remove('down');
       window.setTimeout(() => this.nextBanner(), 300);

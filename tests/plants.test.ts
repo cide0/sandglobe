@@ -29,6 +29,8 @@ import {
   WATER,
   WOOD,
 } from '../src/sim/materials';
+import { placeCell } from '../src/sim/brush';
+import { idx } from '../src/sim/grid';
 import { GRAVITY } from '../src/sim/motion';
 import { PLANT_DEAD, PLANT_FREE, PLANT_MATURE, SP_OAK, SP_PINE } from '../src/sim/plantTable';
 import { auxRole, R_FRUIT } from '../src/sim/plants';
@@ -390,6 +392,48 @@ describe('seaweed', () => {
       expect(clumps()).toBe(1);
       run(w, 6000);
       expect(clumps()).toBeGreaterThan(3);
+    },
+    SLOW,
+  );
+
+  it(
+    'grows up close to the surface, however deep the sea',
+    () => {
+      const w = world(64, 13);
+      fillRect(w, 8, 52, 56, 60, SAND);
+      fillRect(w, 8, 14, 56, 51, SALT_WATER); // 38 deep
+      run(w, 200);
+      let surface = 64;
+      for (let y = 0; y < 64 && surface === 64; y++)
+        if (w.grid.type[idx(w.grid, 32, y)] === SALT_WATER) surface = y;
+      placeCell(w.grid, idx(w.grid, 32, 30), SEAWEED_SPORE, 1); // dropped into the sea
+      run(w, 5000);
+      let top = 64;
+      for (let i = 0; i < w.grid.type.length && top === 64; i++)
+        if (w.grid.type[i] === SEAWEED) top = (i / 64) | 0;
+      expect(52 - top).toBeGreaterThan(25); // taller than a strand used to grow
+      expect(top - surface).toBeLessThanOrEqual(5); // at most a few cells under the surface
+      expect(top).toBeGreaterThan(surface); // but always under it
+    },
+    SLOW,
+  );
+
+  it(
+    'grows from spores in fresh water too, but other seeds only turn to seaweed in salt water',
+    () => {
+      const w = world(64, 13);
+      fillRect(w, 8, 52, 56, 60, SAND);
+      fillRect(w, 8, 24, 56, 51, WATER);
+      run(w, 200);
+      placeCell(w.grid, idx(w.grid, 24, 40), SEAWEED_SPORE, 1);
+      placeCell(w.grid, idx(w.grid, 44, 40), GRASS_SEED, 1);
+      run(w, 3000);
+      let top = 64;
+      for (let i = 0; i < w.grid.type.length && top === 64; i++)
+        if (w.grid.type[i] === SEAWEED) top = (i / 64) | 0;
+      expect(52 - top).toBeGreaterThan(15); // a tall strand
+      // The grass seed lies on the bottom, unsprouted.
+      expect(count(w.grid, GRASS_SEED)).toBe(1);
     },
     SLOW,
   );

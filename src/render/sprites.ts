@@ -1,4 +1,18 @@
-import { ADULT, AQUATIC, bodyH, bodyW, EGG, SHEETS, UNICORN } from '../creatures/species';
+import {
+  ADULT,
+  AQUATIC,
+  bodyH,
+  bodyW,
+  EGG,
+  FISH,
+  FISH_COLOURS,
+  FISH_FORMS,
+  FISH_VARIANTS,
+  fishColour,
+  fishForm,
+  SHEETS,
+  UNICORN,
+} from '../creatures/species';
 import {
   MAX_CREATURES,
   S_ACT,
@@ -78,6 +92,25 @@ const RAINBOW = Uint32Array.from(
   ['#f58ac4', '#fff4a0', '#6ad0f0', '#a878e8', '#ffffff'].map(packHex),
 );
 
+/**
+ * Fish palettes (fins, body, stripes and spots), by colour (species.ts fishColour).
+ * The first is the plain fish's own colours, which the fish sheets are drawn in;
+ * every other palette repaints those three.
+ */
+const FISH_PALETTES = [
+  ['#3a80c4', '#8ac8ec', '#e8f0f8'], // blue
+  ['#c8501a', '#f89a3a', '#ffe0a0'], // goldfish
+  ['#b8401a', '#f8821e', '#ffffff'], // clownfish
+  ['#c89a10', '#f8e048', '#fffbd8'], // lemon
+  ['#5a2e98', '#a878e8', '#f8d84a'], // royal purple
+  ['#2e7a3e', '#78cc6a', '#e4f49a'], // green
+  ['#1e3c9a', '#48b8f0', '#ff4a4a'], // neon
+  ['#b0305a', '#f48aa8', '#ffe0ea'], // pink
+  ['#4a5868', '#c0c8d2', '#2e3846'], // silver
+].map((p) => p.map((c) => packHex(c)));
+/** The atlas sheet of fish variant v is FISH_SHEET + v, after the species sheets. */
+const FISH_SHEET = SHEETS.length;
+
 /** Every frame of every sheet, as packed colours (alpha 0 is see-through). */
 export interface SpriteAtlas {
   readonly pixels: Uint32Array;
@@ -145,24 +178,52 @@ export function eggFrame(species: number): Promise<HTMLCanvasElement> {
   return p;
 }
 
-/** Loads every sheet. */
+/** A sheet's pixels, packed. */
+async function sheetPixels(name: string): Promise<{ data: Uint32Array; w: number; h: number }> {
+  const img = await sheetImage(name);
+  const canvas = document.createElement('canvas');
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const ctx = canvas.getContext('2d')!;
+  ctx.drawImage(img, 0, 0);
+  const data = ctx.getImageData(0, 0, img.width, img.height).data;
+  return { data: new Uint32Array(data.buffer), w: img.width, h: img.height };
+}
+
+/** Loads every sheet, and makes a sheet for each kind of fish. */
 export async function loadSprites(): Promise<SpriteAtlas> {
-  const pixels = new Uint32Array(SHEETS.length * FRAMES * AREA);
-  await Promise.all(
-    SHEETS.map(async (name, sheet) => {
-      const img = await sheetImage(name);
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width;
-      canvas.height = img.height;
-      const ctx = canvas.getContext('2d')!;
-      ctx.drawImage(img, 0, 0);
-      const data = ctx.getImageData(0, 0, img.width, img.height).data;
+  const pixels = new Uint32Array((SHEETS.length + FISH_VARIANTS) * FRAMES * AREA);
+  const forms = new Uint32Array(FISH_FORMS * 5 * AREA);
+  await Promise.all([
+    ...SHEETS.map(async (name, sheet) => {
+      const { data, w, h } = await sheetPixels(name);
       // Species sheets are 5 frames across; the effects sheet's frames are 8 wide.
-      const fw = sheet === 0 ? 8 : img.width / 5;
-      cutSheet(pixels, sheet, new Uint32Array(data.buffer), img.width, img.height, fw);
+      const fw = sheet === 0 ? 8 : w / 5;
+      cutSheet(pixels, sheet, data, w, h, fw);
     }),
-  );
+    sheetPixels('fish-forms').then(({ data, w, h }) => cutSheet(forms, 0, data, w, h, w / 5)),
+  ]);
+  for (let v = 0; v < FISH_VARIANTS; v++) makeFishSheet(pixels, forms, v);
   return { pixels };
+}
+
+/**
+ * Fills fish variant v's sheet: the plain fish's sheet (fry and roe) with the
+ * adult row swapped for its form, repainted in its palette.
+ */
+export function makeFishSheet(pixels: Uint32Array, forms: Uint32Array, v: number): void {
+  const sheet = (FISH_SHEET + v) * FRAMES * AREA;
+  pixels.copyWithin(sheet, FISH * FRAMES * AREA, (FISH + 1) * FRAMES * AREA);
+  const form = fishForm(v) * 5 * AREA;
+  pixels.set(forms.subarray(form, form + 5 * AREA), sheet);
+  const from = FISH_PALETTES[0];
+  const to = FISH_PALETTES[fishColour(v) % FISH_COLOURS];
+  for (let i = sheet; i < sheet + FRAMES * AREA; i++) {
+    const p = pixels[i];
+    if (p === from[0]) pixels[i] = to[0];
+    else if (p === from[1]) pixels[i] = to[1];
+    else if (p === from[2]) pixels[i] = to[2];
+  }
 }
 
 /**
@@ -216,7 +277,7 @@ export function drawCreatures(
     const h = bodyH(sp, stage);
     let x = Math.round(c.x[k]);
     let y = Math.round(c.y[k]);
-    let sheet = sp;
+    let sheet = sp === FISH ? FISH_SHEET + c.variant[k] : sp;
     let frame: number;
     let rot = 0;
     let flip = c.facing[k] < 0;

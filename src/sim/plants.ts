@@ -175,8 +175,16 @@ const GRASS_GROW = 0.1;
 const GRASS_SPREAD = 0.1;
 /** Ground this warm dries grass out. */
 const GRASS_SCORCH = 45;
-/** Flowers fling their seeds and seaweed casts its spores up to this many cells to the side. */
+/** Flowers fling their seeds up to this many cells to the side. */
 const SCATTER = 6;
+/** Seaweed's spores drift further through the water. */
+const SPORE_SCATTER = 14;
+/**
+ * Seaweed strands grow up through the sea until they are this many cells under its
+ * surface (or under whatever floats on it): the first strand of a clump stops 1 to
+ * SEAWEED_GAP cells short, the ones beside it a few cells lower.
+ */
+const SEAWEED_GAP = 4;
 
 const N = MATERIAL_COUNT;
 
@@ -212,6 +220,10 @@ for (const m of [DIRT, MUD, CLAY, SAND, SNOW, GRAVEL, ASH]) SOIL[m] = 1;
 /** Wet things a root drinks from. */
 const MOIST = new Uint8Array(N);
 for (const m of [WATER, MUD, CLAY, SNOW, SALT_WATER, ICE]) MOIST[m] = 1;
+/** Water seaweed grows in: the sea, or fresh water. */
+const SEA = new Uint8Array(N);
+SEA[SALT_WATER] = 1;
+SEA[WATER] = 1;
 /** Soft parts that wilt in a drought or a frost and fall as dry leaves. */
 const LEAFY = new Uint8Array(N);
 for (const m of [LEAVES, NEEDLES, FLOWER, STEM]) LEAFY[m] = 1;
@@ -262,8 +274,8 @@ FRUIT_FALL[BERRIES] = 0.0006;
 FRUIT_FALL[ACORN] = 0.00001;
 FRUIT_FALL[PINE_CONE] = 0.00003;
 /** Seeds dropped by a grown flower, cactus, seaweed or mushroom: chance per pass, and how many in its life. */
-const SEED_RATE = Float32Array.from([0, 0.005, 0, 0, 0, 0.001, 0.004, 0.001, 0]);
-const SEED_CAP = Uint8Array.from([0, 4, 0, 0, 0, 2, 5, 2, 0]);
+const SEED_RATE = Float32Array.from([0, 0.005, 0, 0, 0, 0.001, 0.012, 0.001, 0]);
+const SEED_CAP = Uint8Array.from([0, 4, 0, 0, 0, 2, 12, 2, 0]);
 /** Nectar: chance per pass a well-watered flower (store over NECTAR_WATER) drips a drop: about one every 40 s. */
 const NECTAR_RATE = Float32Array.from([0, 0.0008, 0, 0, 0, 0, 0, 0, 0]);
 const NECTAR_WATER = 0.5;
@@ -442,7 +454,7 @@ function nearBoth(i: number, a: number, b: number, reach: number): boolean {
 }
 
 function canGrow(t: number, sp: number): boolean {
-  if (sp === SP_SEAWEED) return t === SALT_WATER;
+  if (sp === SP_SEAWEED) return SEA[t] === 1;
   if (t === EMPTY) return true;
   return FAMILY[t] === FAMILY_GAS && t !== FIRE && t !== SPARK;
 }
@@ -557,23 +569,38 @@ function dripSpot(i: number): number {
   return -1;
 }
 
+/** scatterSpot's material for "salt or fresh water" (where a seaweed spore drifts). */
+const SEA_SPOT = -1;
+
+/** True if one of i's 4 neighbours is water seaweed grows in. */
+function touchesSea(i: number): boolean {
+  const type = G.type;
+  return (
+    SEA[type[i - size]] === 1 ||
+    SEA[type[i + size]] === 1 ||
+    SEA[type[i - 1]] === 1 ||
+    SEA[type[i + 1]] === 1
+  );
+}
+
 /**
- * A random cell of material m 2 to SCATTER cells to one side of i (and up to a row
+ * A random cell of material m (or, for SEA_SPOT, any water seaweed grows in) 2 to `reach` cells to one side of i (and up to a row
  * above or below), where a seed or spore lands; or -1 after a few misses.
  */
-function scatterSpot(i: number, m: number): number {
+function scatterSpot(i: number, m: number, reach: number): number {
   const type = G.type;
   const mask = G.mask;
   const n = type.length;
   const x0 = i % size;
   for (let tries = 0; tries < 4; tries++) {
     const side = (upDir + ((RNG.next() & 1) === 1 ? 2 : 6)) & 7;
-    const dist = 2 + RNG.int(SCATTER - 1);
+    const dist = 2 + RNG.int(reach - 1);
     const k = i + OFF[side] * dist + OFF[upDir] * (RNG.int(3) - 1);
-    if (k < 0 || k >= n || mask[k] === 0 || type[k] !== m) continue;
+    if (k < 0 || k >= n || mask[k] === 0) continue;
+    if (m === SEA_SPOT ? SEA[type[k]] === 0 : type[k] !== m) continue;
     // Never across the grid's edge (a step left from x = 0 lands on the row above).
     const dx = (k % size) - x0;
-    if (dx > SCATTER + 1 || dx < -SCATTER - 1) continue;
+    if (dx > reach + 1 || dx < -reach - 1) continue;
     return k;
   }
   return -1;
@@ -612,7 +639,7 @@ function seed(i: number, t: number): void {
 /**
  * What seed s, resting at i on `below` with `above` over it, sprouts into (a species),
  * or 0 if it does not sprout there. Any seed buried deep in mud becomes mushrooms,
- * any seed under salt water seaweed, any seed in hot, dry sand a cactus; otherwise
+ * any seed under salt water seaweed (seaweed spores under fresh water too), any seed in hot, dry sand a cactus; otherwise
  * each seed has its own soils, and some grow into something new in another soil
  * (flower seeds in ashy dirt grow into berry bushes), which is how new seeds are
  * discovered. Grass and flower seeds need no water: dirt or mud will do.
@@ -626,7 +653,10 @@ function sproutSpecies(i: number, s: number, below: number, above: number): numb
     buriedDepth(i) >= 5
   )
     return SP_MUSHROOM;
-  if (over === SALT_WATER && FLUID[soil] === 0) return SP_SEAWEED;
+  // Any seed under salt water turns into seaweed (how its spores are found); the
+  // spores themselves grow in fresh water too.
+  if ((over === SALT_WATER || (s === SEAWEED_SPORE && SEA[over] === 1)) && FLUID[soil] === 0)
+    return SP_SEAWEED;
   if (s === SEAWEED_SPORE || s === MUSHROOM_SPORE || !isAir(over)) return 0;
   if (soil === SAND) {
     const hot = G.temp[i] >= HOT_SAND || G.temp[below] >= HOT_SAND;
@@ -710,7 +740,9 @@ function sprout(i: number, s: number, sp: number): void {
       extra = 1 + RNG.int(2); // arms
       break;
     case SP_SEAWEED:
-      height = 8 + RNG.int(11);
+      // It grows until it nears the surface (see stem); count only sets the zigzag.
+      height = RNG.int(32);
+      extra = 1 + RNG.int(SEAWEED_GAP);
       break;
     case SP_MUSHROOM:
       height = 1 + RNG.int(3);
@@ -736,9 +768,9 @@ function sprout(i: number, s: number, sp: number): void {
     for (let side = 2; side <= 6; side += 4) {
       const k = i + OFF[(up + side) & 7];
       const under = type[k + OFF[down]];
-      if (type[k] === SALT_WATER && under !== EMPTY && FLUID[under] === 0 && RNG.chance(0.7)) {
-        const h = height - 2 - RNG.int(5);
-        place(k, SEAWEED, packAux(id, R_STEM, up, h > 3 ? h : 3));
+      if (SEA[type[k]] === 1 && under !== EMPTY && FLUID[under] === 0 && RNG.chance(0.7)) {
+        const gap = extra + 2 + RNG.int(6);
+        place(k, SEAWEED, packAux(id, R_STEM, up, RNG.int(32), gap < 15 ? gap : 15));
       }
     }
   }
@@ -827,7 +859,7 @@ function part(i: number, t: number, a: number): void {
     if (st === PLANT_DEAD) p.state[id] = PLANT_GROWING;
   }
   if (t === ROOT || t === MUSHROOM) drink(i, id, sp);
-  else if (t === SEAWEED && touches4(i, SALT_WATER)) {
+  else if (t === SEAWEED && touchesSea(i)) {
     const w = p.water[id] + 0.01;
     p.water[id] = w < 1 ? w : 1;
   }
@@ -867,7 +899,7 @@ function part(i: number, t: number, a: number): void {
         }
       }
       if ((due & DUE_SEED) !== 0) {
-        let k = scatterSpot(i, EMPTY);
+        let k = scatterSpot(i, EMPTY, SCATTER);
         if (k < 0) k = dripSpot(i);
         if (k >= 0) {
           placeCell(g, k, SEED_OF[sp], RNG.next());
@@ -878,7 +910,7 @@ function part(i: number, t: number, a: number): void {
       }
     } else if (t === SEAWEED && (due & DUE_SEED) !== 0) {
       // A spore drifts off through the water a few cells away, to start a new clump.
-      const k = scatterSpot(i, SALT_WATER);
+      const k = scatterSpot(i, SEA_SPOT, SPORE_SCATTER);
       if (k >= 0) {
         placeCell(g, k, SEAWEED_SPORE, RNG.next());
         reportCreated(EV, SEAWEED_SPORE, k);
@@ -961,6 +993,19 @@ function loosen(i: number): void {
   G.vy[i] = 0;
 }
 
+/** True if the next n cells from i along dir are all water seaweed grows in (or seaweed). */
+function seaAbove(i: number, dir: number, n: number): boolean {
+  const type = G.type;
+  const mask = G.mask;
+  const step = OFF[dir];
+  for (let k = 0, c = i + step; k < n; k++, c += step) {
+    if (c < 0 || c >= type.length || mask[c] === 0) return false;
+    const t = type[c];
+    if (SEA[t] === 0 && t !== SEAWEED) return false;
+  }
+  return true;
+}
+
 /** True if a grown plant cell touches i (any of its 8 neighbours). */
 function hangsOn(i: number): boolean {
   const type = G.type;
@@ -1001,7 +1046,13 @@ function stem(
   extra: number,
 ): number {
   const type = G.type;
-  if (count === 0) {
+  if (sp === SP_SEAWEED) {
+    // Up through the sea until it is `extra` cells under the surface.
+    if (!seaAbove(i, dir, extra + 1)) {
+      finishStem(i, id, sp, dir);
+      return -1;
+    }
+  } else if (count === 0) {
     finishStem(i, id, sp, dir);
     return -1;
   }
@@ -1024,7 +1075,8 @@ function stem(
       return -1;
     }
   }
-  const nc = count - 1;
+  // Seaweed's count never runs out (it wraps round): it only sets the zigzag.
+  const nc = sp === SP_SEAWEED ? (count + 31) & 31 : count - 1;
   let ne = extra;
   if (sp === SP_PINE && ne > 0) ne--;
   if (sp === SP_CACTUS && ne > 0 && nc >= 3 && nc <= 9 && RNG.chance(0.3)) {

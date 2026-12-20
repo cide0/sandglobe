@@ -180,6 +180,19 @@ body {
   box-shadow: 0 2px 0 var(--shadow);
   transform: translateX(-50%);
   pointer-events: none;
+  transition: opacity 200ms;
+}
+
+/* The "New: …!" banner takes its place for a moment. */
+#stage.announcing .current {
+  opacity: 0;
+}
+
+/* Phones and tablets don't need it: the palette is always in view. */
+@media (pointer: coarse) {
+  .current {
+    display: none;
+  }
 }
 
 .current .swatch,
@@ -452,19 +465,42 @@ body {
   pointer-events: none;
 }
 
+/* Over the top of the globe, where the current material is shown (it hides
+   while the banner is up), in the same size of box. */
 .banner {
-  transform: translate(-50%, calc(-100% - 24px));
-  transition: transform 260ms ease-out;
+  position: absolute;
+  z-index: 3;
+  top: 0;
+  gap: 8px;
+  max-width: calc(100% - 16px);
+  padding: 4px 12px 4px 4px;
+  opacity: 0;
+  transform: translate(-50%, -8px) scale(0.9);
+  transition:
+    transform 260ms ease-out,
+    opacity 200ms ease-out;
 }
 
 .banner.down {
+  opacity: 1;
   transform: translate(-50%, 0);
 }
 
+.banner .swatch,
+.banner .icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+}
+
 .banner .swatch {
-  width: 28px;
-  height: 28px;
   border: 2px solid var(--shadow);
+}
+
+.banner .name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .notice {

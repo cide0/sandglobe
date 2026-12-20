@@ -7,6 +7,10 @@ import {
   DUCK,
   EGG,
   FISH,
+  FISH_COLOURS,
+  FISH_VARIANTS,
+  fishColour,
+  fishForm,
   PENGUIN,
   SQUIRREL,
   TURTLE,
@@ -31,8 +35,11 @@ import { dissolveStep, paintDisc, placeCell } from '../src/sim/brush';
 import { emptyCell, idx } from '../src/sim/grid';
 import {
   AETHER,
+  CACTUS,
   DIRT,
   LAVA,
+  LEAVES,
+  MUSHROOM_CAP,
   SALT_WATER,
   SAND,
   SEAWEED,
@@ -41,6 +48,7 @@ import {
   WOOD,
 } from '../src/sim/materials';
 import { GRAVITY } from '../src/sim/motion';
+import { PLANT_MATURE, SP_OAK, SP_SEAWEED } from '../src/sim/plantTable';
 import { decodeGlobe, encodeGlobe } from '../src/sim/snapshot';
 import { setWorldGravity, step, type World } from '../src/sim/step';
 import { turnContents } from '../src/sim/turn';
@@ -59,6 +67,22 @@ function allInside(w: World): boolean {
 
 function firstSlot(c: Creatures): number {
   return c.species.findIndex((s) => s !== 0);
+}
+
+/** Fills rectangles with the cells of one grown oak (plant record 1, full of water). */
+function growPlant(w: World): (x0: number, y0: number, x1: number, y1: number, m: number) => void {
+  const g = w.grid;
+  g.plants.state[1] = PLANT_MATURE;
+  g.plants.species[1] = SP_OAK;
+  g.plants.water[1] = 1;
+  return (x0, y0, x1, y1, m) => {
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = idx(g, x, y);
+        placeCell(g, i, m, 1);
+        g.aux[i] = 1;
+      }
+  };
 }
 
 /** A flat dirt floor, so animals have room to walk. */
@@ -140,6 +164,49 @@ describe('animals', () => {
       expect(walkRight(w, k, 600), `species ${sp}`).toBeGreaterThan(40);
       w.grid.creatures.species[k] = 0;
     }
+  });
+
+  it('walks through grown plants: trunks, cactus, mushrooms and leaves', () => {
+    const w = world(64, 2);
+    floor(w);
+    const g = w.grid;
+    const grown = growPlant(w);
+    grown(22, 34, 23, 49, WOOD); // a trunk far too tall to hop
+    grown(30, 38, 31, 49, CACTUS);
+    grown(36, 44, 40, 46, MUSHROOM_CAP);
+    grown(36, 47, 40, 49, LEAVES);
+    for (const sp of [CHICK, TURTLE, DOG]) {
+      const k = spawnCreature(g.creatures, sp, ADULT, 14, 49, true);
+      expect(walkRight(w, k, 600), `species ${sp}`).toBeGreaterThan(44);
+      g.creatures.species[k] = 0;
+    }
+  });
+
+  it('is not trapped when a plant grows all round it', () => {
+    const w = world(64, 2);
+    floor(w);
+    const g = w.grid;
+    const k = spawnCreature(g.creatures, CHICK, ADULT, 32, 49, true);
+    run(w, 10);
+    // A bush grows over it: wood and leaves fill every cell round its body.
+    const grown = growPlant(w);
+    grown(26, 38, 38, 49, LEAVES);
+    grown(31, 38, 33, 49, WOOD);
+    let highest = 49;
+    for (let t = 0; t < 60; t++) {
+      step(w);
+      highest = Math.min(highest, Math.round(g.creatures.y[k]));
+    }
+    expect(highest).toBe(49); // not pushed up out of the bush
+    expect(walkRight(w, k, 300)).toBeGreaterThan(44);
+  });
+
+  it('poured wood is still a wall', () => {
+    const w = world(64, 2);
+    floor(w);
+    fillRect(w, 30, 30, 31, 49, WOOD); // no plant id: a wall too high to hop
+    const k = spawnCreature(w.grid.creatures, CHICK, ADULT, 20, 49, true);
+    expect(walkRight(w, k, 600)).toBeLessThan(30);
   });
 
   it('hops out of a pit too deep to step out of', () => {
@@ -251,6 +318,39 @@ describe('animals', () => {
     }
   });
 
+  it('a fish swims freely through a seaweed bed', () => {
+    const w = world(64, 8);
+    const g = w.grid;
+    fillRect(w, 4, 54, 60, 61, SAND);
+    fillRect(w, 4, 24, 60, 53, WATER);
+    // Grown seaweed (one live plant record), a strand every other column, and side
+    // strands across them, so the fish's middle column and the cells ahead are
+    // often seaweed, not water.
+    g.plants.state[1] = PLANT_MATURE;
+    g.plants.species[1] = SP_SEAWEED;
+    g.plants.water[1] = 1;
+    const weed = (x: number, y: number): void => {
+      const i = idx(g, x, y);
+      placeCell(g, i, SEAWEED, 1);
+      g.aux[i] = 1;
+    };
+    for (let x = 8; x <= 56; x += 2) for (let y = 32; y <= 53; y++) weed(x, y);
+    for (let y = 34; y <= 52; y += 4) for (let x = 8; x <= 56; x++) weed(x, y);
+    const c = g.creatures;
+    const k = spawnCreature(c, FISH, ADULT, 30, 46, true);
+    let dry = 0;
+    let lo = 64;
+    let hi = 0;
+    for (let t = 0; t < 1800; t++) {
+      step(w);
+      if (c.wet[k] === 0) dry++;
+      lo = Math.min(lo, c.x[k]);
+      hi = Math.max(hi, c.x[k]);
+    }
+    expect(dry).toBe(0); // never thinks it is on land
+    expect(hi - lo).toBeGreaterThan(20); // roams, doesn't dither in one spot
+  });
+
   it('a fish on dry land flops back to the water', () => {
     const w = world(64, 9);
     fillRect(w, 4, 50, 60, 61, SAND);
@@ -264,6 +364,49 @@ describe('animals', () => {
     }
     expect(wet).toBe(true);
   });
+
+  it('fish roe hatches into many kinds of fish, in all forms and colours', () => {
+    const w = world(64, 21);
+    fillRect(w, 4, 24, 60, 61, WATER);
+    const c = w.grid.creatures;
+    for (let j = 0; j < 20; j++) layEgg(c, FISH, 10 + (j % 10) * 4, 30 + ((j / 10) | 0) * 10);
+    run(w, HATCH_TICKS + 1);
+    const kinds = new Set<number>();
+    const forms = new Set<number>();
+    const colours = new Set<number>();
+    for (let k = 0; k < c.species.length; k++) {
+      if (c.species[k] !== FISH) continue;
+      expect(c.stage[k]).toBe(BABY);
+      expect(c.variant[k]).toBeLessThan(FISH_VARIANTS);
+      kinds.add(c.variant[k]);
+      forms.add(fishForm(c.variant[k]));
+      colours.add(fishColour(c.variant[k]));
+    }
+    expect(kinds.size).toBeGreaterThanOrEqual(12);
+    expect(forms.size).toBeGreaterThanOrEqual(4);
+    expect(colours.size).toBeGreaterThanOrEqual(6);
+  });
+
+  it("a pair of fish has fry with one parent's form and the other's colours, now and then a new kind", () => {
+    const w = world(64, 22);
+    fillRect(w, 4, 24, 60, 61, WATER);
+    const c = w.grid.creatures;
+    const a = spawnCreature(c, FISH, ADULT, 28, 50, true);
+    const b = spawnCreature(c, FISH, ADULT, 36, 50, false);
+    c.variant[a] = 1 * FISH_COLOURS + 2;
+    c.variant[b] = 3 * FISH_COLOURS + 6;
+    run(w, 30000);
+    let fry = 0;
+    let mixed = 0;
+    for (let k = 0; k < c.species.length; k++) {
+      if (c.species[k] !== FISH || k === a || k === b) continue;
+      fry++;
+      const v = c.variant[k];
+      if ([1, 3].includes(fishForm(v)) && [2, 6].includes(fishColour(v))) mixed++;
+    }
+    expect(fry).toBeGreaterThan(0);
+    expect(mixed * 2).toBeGreaterThanOrEqual(fry);
+  }, 30000);
 
   it('penguins take the cold; a chick shut in snow freezes', () => {
     const w = world(64, 10);
@@ -281,6 +424,21 @@ describe('animals', () => {
     const w = world(64, 18);
     floor(w);
     fillRect(w, 40, 30, 41, 49, WOOD);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, SQUIRREL, ADULT, 30, 49, true);
+    let highest = 49;
+    for (let t = 0; t < 3000; t++) {
+      step(w);
+      if (c.state[k] === S_WALK || c.state[k] === S_IDLE) c.facing[k] = c.x[k] < 40 ? 1 : -1;
+      highest = Math.min(highest, Math.round(c.y[k]));
+    }
+    expect(highest).toBeLessThan(40);
+  });
+
+  it('a squirrel climbs a grown tree trunk it walks up to', () => {
+    const w = world(64, 18);
+    floor(w);
+    growPlant(w)(40, 30, 41, 49, WOOD);
     const c = w.grid.creatures;
     const k = spawnCreature(c, SQUIRREL, ADULT, 30, 49, true);
     let highest = 49;
@@ -483,6 +641,26 @@ describe('animals and the rest of the globe', () => {
     const egg = c2.species.findIndex((x) => x === PENGUIN);
     expect(c2.stage[egg]).toBe(EGG);
     expect(c2.age[egg]).toBe(ageBefore);
+  });
+
+  it('a fish keeps its kind through saving and loading', () => {
+    const w = world(64, 23);
+    fillRect(w, 4, 36, 60, 61, WATER);
+    const c = w.grid.creatures;
+    c.variant[spawnCreature(c, FISH, ADULT, 20, 50, true)] = FISH_VARIANTS - 1;
+    c.variant[spawnCreature(c, FISH, BABY, 40, 50, true)] = 13;
+    spawnCreature(c, DUCK, ADULT, 30, 38, true);
+    const w2 = world(64, 24);
+    expect(decodeGlobe(w2.grid, encodeGlobe(w.grid), w2.rng)).toBe(true);
+    const c2 = w2.grid.creatures;
+    const kinds = [];
+    for (let k = 0; k < c2.species.length; k++)
+      if (c2.species[k] !== 0) kinds.push([c2.species[k], c2.variant[k]]);
+    expect(kinds).toEqual([
+      [FISH, FISH_VARIANTS - 1],
+      [FISH, 13],
+      [DUCK, 0],
+    ]);
   });
 
   it('leave a globe without animals playing out exactly as before', () => {
