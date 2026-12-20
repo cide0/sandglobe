@@ -242,7 +242,7 @@ Sandglobe has about 40 materials, plus 8 seed types and 7 eggs (see Plants and s
 
 | Material | Signature behaviour |
 | --- | --- |
-| Grass | One pixel thick on dirt; burns fast; regrows on wet dirt |
+| Grass | One pixel thick on dirt; burns fast; grows on dirt or mud, no water needed |
 | Wood | Trunks and planks; burns slowly to ash; buried and heated, it becomes coal |
 | Leaves | Burn fast; buried in mud and heated, they become oil |
 | Berries, acorns, pine cones | Loose fruit that drops when the globe is shaken; animals eat them |
@@ -270,7 +270,7 @@ The player starts with 6 things in the palette: **sand, water, dirt, snow, lava 
 | 1 | Ice | Water surrounded by snow freezes |
 | 1 | Molten glass, glass | Lava heats sand until it melts; it cools into glass |
 | 1 | Fire, smoke, ash | Lava touches grass; the fire burns out |
-| 1 | Flower seeds | Grass seeds planted in mud bloom into flowers |
+| 1 | Flower seeds | Some grass seeds planted in mud bloom into flowers |
 | 2 | Obsidian | Lava meets ice |
 | 2 | Gravel | A loose stone chunk hits the glass hard during a shake |
 | 2 | Clay | Mud buried under sand is pressed into clay |
@@ -423,13 +423,13 @@ Seeds are tiny powders you pour like sand. When one lands on the right soil with
 
 | Seed | Grows in | Becomes | Produces |
 | --- | --- | --- | --- |
-| Grass seeds | Damp dirt | A carpet of grass, 1 to 3 pixels tall | Spreads slowly over wet dirt |
-| Flower seeds | Damp dirt or mud | Small flowers in 4 colours | Nectar drops, new flower seeds |
+| Grass seeds | Dirt or mud | A carpet of grass, 1 to 3 pixels tall | Spreads over dirt and mud |
+| Flower seeds | Dirt or mud | Small flowers in 8 colours and 5 shapes (daisy, tulip, big bloom, spike, bell) | Nectar drops, new flower seeds flung a few cells away |
 | Berry seeds | Dirt mixed with ash | A round berry bush | Red berries that fall when ripe or shaken |
 | Acorns | Clay or damp dirt | An oak tree with a wide crown, about 40 pixels tall | Acorns that fall when shaken |
 | Pine cones | Snow or cold dirt | A narrow pine tree that survives freezing | Pine cones; snow settles on its branches |
 | Cactus seeds | Hot, dry sand | A cactus with a pink flower | Survives heat and drought; burns poorly |
-| Seaweed spores | Under salt water, on sand | Waving strands of seaweed | Fish roe nearby; ducks eat it |
+| Seaweed spores | Under salt water, on sand | Waving strands of seaweed | Casts spores that start new clumps nearby; fish roe; ducks eat it |
 | Mushroom spores | Mud with at least 5 cells above it | A cluster of glowing mushrooms | Slowly spreads in the dark; animals avoid them |
 
 **How growth works**

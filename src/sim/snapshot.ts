@@ -207,7 +207,7 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
     p.species[id] = bytes[r.p++];
     p.state[id] = bytes[r.p++];
     p.up[id] = bytes[r.p++] & 7;
-    p.colour[id] = bytes[r.p++] & 3;
+    p.colour[id] = bytes[r.p++] & 0x7f; // colour (low 3 bits) and form (bits 4–6)
     p.water[id] = bytes[r.p++] / 255;
     p.made[id] = bytes[r.p++];
     p.peak[id] = bytes[r.p] | (bytes[r.p + 1] << 8);

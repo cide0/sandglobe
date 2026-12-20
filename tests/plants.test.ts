@@ -6,6 +6,7 @@ import {
   CACTUS,
   CACTUS_SEED,
   DIRT,
+  DRY_GRASS,
   DRY_LEAVES,
   FIRE,
   FLOWER,
@@ -60,6 +61,14 @@ function fruit(w: World, m: number): { hanging: number; loose: number } {
   return { hanging, loose };
 }
 
+/** Leaves of one plant. */
+function leavesOf(w: World, id: number): number {
+  const g = w.grid;
+  let n = 0;
+  for (let i = 0; i < g.type.length; i++) if (g.type[i] === LEAVES && (g.aux[i] & 255) === id) n++;
+  return n;
+}
+
 function species(w: World): number[] {
   const p = w.grid.plants;
   const out: number[] = [];
@@ -78,7 +87,7 @@ function shake(w: World, ticks: number, strength = 1.5): void {
 }
 
 describe('an oak', () => {
-  const oak = planted(ACORN, 5000);
+  const oak = planted(ACORN, 5000, 3);
 
   it('grows from an acorn on damp dirt into a tree with a trunk and a crown', () => {
     const g = oak.grid;
@@ -146,7 +155,10 @@ describe('plants', () => {
     () => {
       const cases: [string, (w: World) => void, number, number][] = [
         ['grass seeds on damp dirt', (w) => dampDirt(w), GRASS_SEED, GRASS],
+        ['grass seeds on dry dirt', (w) => fillRect(w, 8, 48, 56, 60, DIRT), GRASS_SEED, GRASS],
+        ['grass seeds in mud', (w) => fillRect(w, 8, 48, 56, 60, MUD), GRASS_SEED, GRASS],
         ['flower seeds in mud', (w) => fillRect(w, 8, 48, 56, 60, MUD), FLOWER_SEED, FLOWER],
+        ['flower seeds on dry dirt', (w) => fillRect(w, 8, 48, 56, 60, DIRT), FLOWER_SEED, FLOWER],
         ['acorns in snow (a pine)', (w) => fillRect(w, 8, 48, 56, 60, SNOW), ACORN, NEEDLES],
         ['pine cones in snow', (w) => fillRect(w, 8, 48, 56, 60, SNOW), PINE_CONE, NEEDLES],
         ['cactus seeds in dry sand', (w) => fillRect(w, 8, 48, 56, 60, SAND), CACTUS_SEED, CACTUS],
@@ -165,13 +177,14 @@ describe('plants', () => {
   );
 
   it(
-    'do not sprout on stone, or on dry dirt',
+    'do not sprout on stone, and trees not on dry dirt',
     () => {
       for (const [soil, seed] of [
         [STONE, ACORN],
         [STONE, GRASS_SEED],
-        [DIRT, GRASS_SEED],
+        [STONE, FLOWER_SEED],
         [DIRT, BERRY_SEED],
+        [DIRT, ACORN],
       ]) {
         const w = world(64, 5);
         fillRect(w, 8, 48, 56, 60, soil);
@@ -217,7 +230,8 @@ describe('plants', () => {
       }
       expect(oak.grid.plants.state[1]).toBe(PLANT_DEAD);
       run(oak, 600);
-      expect(count(oak.grid, LEAVES)).toBe(0);
+      // (A fallen acorn may have sprouted a new oak since: only the first one counts.)
+      expect(leavesOf(oak, 1)).toBe(0);
       expect(count(oak.grid, DRY_LEAVES)).toBeGreaterThan(20);
       expect(count(pine.grid, NEEDLES)).toBe(needles);
     },
@@ -251,7 +265,7 @@ describe('plants', () => {
     'burn',
     () => {
       const w = planted(BERRY_SEED, 5000);
-      const leaves = count(w.grid, LEAVES);
+      const leaves = leavesOf(w, 1);
       expect(leaves).toBeGreaterThan(10);
       // Light it from below.
       const g = w.grid;
@@ -259,7 +273,8 @@ describe('plants', () => {
         if (g.type[i] === 0 && g.type[i - 64] === LEAVES) g.type[i] = FIRE;
       }
       run(w, 600);
-      expect(count(w.grid, LEAVES)).toBeLessThan(leaves / 2);
+      // (A dropped berry seed may have grown a new bush since: only the first one counts.)
+      expect(leavesOf(w, 1)).toBeLessThan(leaves / 2);
     },
     SLOW,
   );
@@ -296,6 +311,85 @@ describe('plants', () => {
       for (let i = 0; i < g.type.length; i++) {
         if (g.type[i] === FLOWER) expect(back.grid.shade[i]).toBe(g.shade[i]);
       }
+    },
+    SLOW,
+  );
+});
+
+describe('flowers', () => {
+  it(
+    'live on dry dirt, come in several forms and colours, and spread their seeds',
+    () => {
+      const w = world(64, 11);
+      fillRect(w, 6, 48, 58, 60, DIRT);
+      run(w, 100);
+      for (let x = 12; x <= 52; x += 8) fillRect(w, x, 30, x, 30, FLOWER_SEED);
+      run(w, 600);
+      const first = species(w).length;
+      expect(first).toBeGreaterThanOrEqual(5);
+      run(w, 2000);
+      const g = w.grid;
+      const p = g.plants;
+      const forms = new Set<number>();
+      const colours = new Set<number>();
+      for (let id = 1; id < 256; id++) {
+        if (p.state[id] === PLANT_FREE) continue;
+        forms.add(p.colour[id] >> 4);
+        colours.add(p.colour[id] & 7);
+      }
+      expect(forms.size).toBeGreaterThan(2);
+      expect(colours.size).toBeGreaterThan(3);
+      // Their seeds land a few cells away and sprout there.
+      expect(species(w).length).toBeGreaterThan(first + 8);
+      run(w, 12000);
+      // Still alive after more than three minutes without water.
+      for (let id = 1; id < 256; id++)
+        if (p.state[id] !== PLANT_FREE) expect(p.state[id], `plant ${id}`).not.toBe(PLANT_DEAD);
+      expect(count(g, FLOWER)).toBeGreaterThan(0);
+    },
+    SLOW,
+  );
+});
+
+describe('grass', () => {
+  it(
+    'spreads over dry dirt and mud and stays green',
+    () => {
+      const w = world(64, 12);
+      fillRect(w, 6, 48, 31, 60, DIRT);
+      fillRect(w, 32, 48, 58, 60, MUD);
+      run(w, 100);
+      fillRect(w, 20, 30, 20, 30, GRASS_SEED);
+      fillRect(w, 44, 30, 44, 30, GRASS_SEED);
+      run(w, 600);
+      const early = count(w.grid, GRASS);
+      expect(early).toBeGreaterThan(0);
+      run(w, 6000);
+      expect(count(w.grid, GRASS)).toBeGreaterThan(early * 3);
+      expect(count(w.grid, DRY_GRASS)).toBe(0);
+    },
+    SLOW,
+  );
+});
+
+describe('seaweed', () => {
+  it(
+    'spreads through the sea from one clump',
+    () => {
+      const w = world(64, 13);
+      sea(w);
+      run(w, 200);
+      fillRect(w, 32, 30, 32, 30, SEAWEED_SPORE);
+      run(w, 400);
+      const p = w.grid.plants;
+      const clumps = (): number => {
+        let n = 0;
+        for (let id = 1; id < 256; id++) if (p.state[id] !== PLANT_FREE) n++;
+        return n;
+      };
+      expect(clumps()).toBe(1);
+      run(w, 6000);
+      expect(clumps()).toBeGreaterThan(3);
     },
     SLOW,
   );

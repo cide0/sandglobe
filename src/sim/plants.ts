@@ -70,8 +70,8 @@ import type { Rng } from '../util/rng';
 
 /*
  * Plants. A seed is a powder; resting on the right soil for a moment, it sprouts.
- * What it grows into depends on the seed and the soil (grass seeds in mud bloom into
- * flowers, any seed deep in mud becomes mushrooms, and so on: see sproutSpecies).
+ * What it grows into depends on the seed and the soil (some grass seeds in mud bloom
+ * into flowers, any seed deep in mud becomes mushrooms, and so on: see sproutSpecies).
  *
  * A sprouted plant grows from growth tips: cells that, every so often, add a stem,
  * branch, leaf or root cell next to themselves and move into it, or fill a crown with
@@ -81,7 +81,7 @@ import type { Rng } from '../util/rng';
  * and then makes fruit, nectar or seeds.
  *
  * Plants need water: their roots drink from wet soil nearby into the plant's store,
- * and growing and living use it up. In a long drought leaves wilt and fall as dry
+ * and growing and living use it up. Flowers and grass get by on plain dirt. In a long drought leaves wilt and fall as dry
  * leaves; with water again, a tree grows them back. Frost kills every plant but pines
  * and seaweed; fire, acid and lava destroy them like any other material (reactions.ts).
  * Aether makes a plant grow and fruit at once.
@@ -143,12 +143,17 @@ export function auxExtra(a: number): number {
 
 /** The plant pass runs every PLANT_EVERY ticks (plants are slow; it halves the cost). */
 export const PLANT_EVERY = 2;
-/** A seed sprouts after resting on good soil for this many checks (every 4 passes: about 2.7 s, time to bury it). */
-const SPROUT_CHECKS = 20;
+/** A seed sprouts after resting on good soil for this many checks (every 4 passes: about 1.6 s, time to bury it). */
+const SPROUT_CHECKS = 12;
+/** Chance that a grass seed sprouting in mud blooms into a flower instead (how flower seeds are found). */
+const MUD_BLOOM = 0.25;
 /** Water a new plant starts with (the seed's store): enough to grow a flower or a bush. */
 const START_WATER = 0.5;
 /** Water one root sample of wet soil gives. */
 const DRINK = 0.002;
+/** Water one root sample of plain dirt gives a flower, up to DIRT_CAP: enough to live on, not to drip nectar (NECTAR_WATER). */
+const DIRT_DRINK = 0.001;
+const DIRT_CAP = 0.2;
 /** Below this temperature (°C) frost kills plants that are not hardy. */
 export const FROST = -3;
 /** Sand this warm counts as hot (cactus). */
@@ -165,6 +170,13 @@ const POND_REACH = 6;
 const BOOST = 300;
 /** A shake push (cells per tick²) past this starts knocking fruit loose. */
 export const FRUIT_SHAKE = 0.4;
+/** Chance per check that a grass blade grows a cell, and that a grown blade plants a new one nearby. */
+const GRASS_GROW = 0.1;
+const GRASS_SPREAD = 0.1;
+/** Ground this warm dries grass out. */
+const GRASS_SCORCH = 45;
+/** Flowers fling their seeds and seaweed casts its spores up to this many cells to the side. */
+const SCATTER = 6;
 
 const N = MATERIAL_COUNT;
 
@@ -228,7 +240,7 @@ const SEED_OF = Uint8Array.from([
 ]);
 const STEM_MAT = Uint8Array.from([0, STEM, WOOD, WOOD, WOOD, CACTUS, SEAWEED, MUSHROOM, GRASS]);
 /** Chance per pass that a tip grows. */
-const GROW = Float32Array.from([0, 0.12, 0.1, 0.1, 0.1, 0.05, 0.08, 0.1, 0]);
+const GROW = Float32Array.from([0, 0.2, 0.16, 0.16, 0.16, 0.08, 0.14, 0.16, 0]);
 /** Water each grown cell costs, water used per pass, and the least it grows with. */
 const COST = Float32Array.from([0, 0.004, 0.003, 0.0015, 0.0015, 0.0005, 0, 0.001, 0]);
 const UPKEEP = Float32Array.from([0, 0.0002, 0.0002, 0.0003, 0.0002, 0.00002, 0, 0.0001, 0]);
@@ -237,6 +249,8 @@ const MIN_WATER = Float32Array.from([0, 0.1, 0.1, 0.1, 0.1, 0.01, 0, 0.05, 0]);
 const HARDY = Uint8Array.from([0, 0, 0, 0, 1, 0, 1, 0, 0]);
 /** Wilts in a drought. */
 const WILTS = Uint8Array.from([0, 1, 1, 1, 0, 0, 0, 0, 0]);
+/** Lives on plain dirt: its roots draw a little water from it. */
+const DIRT_FED = Uint8Array.from([0, 1, 0, 0, 0, 0, 0, 0, 0]);
 /** Grows roots. */
 const ROOTED = Uint8Array.from([0, 1, 1, 1, 1, 1, 0, 0, 0]);
 /** Hanging fruit: what, at most how many, chance per pass a new one is due, chance per pass one falls by itself. */
@@ -248,13 +262,32 @@ FRUIT_FALL[BERRIES] = 0.0006;
 FRUIT_FALL[ACORN] = 0.00001;
 FRUIT_FALL[PINE_CONE] = 0.00003;
 /** Seeds dropped by a grown flower, cactus, seaweed or mushroom: chance per pass, and how many in its life. */
-const SEED_RATE = Float32Array.from([0, 0.002, 0, 0, 0, 0.001, 0.0005, 0.001, 0]);
-const SEED_CAP = Uint8Array.from([0, 2, 0, 0, 0, 2, 1, 2, 0]);
-const NECTAR_RATE = Float32Array.from([0, 0.006, 0, 0, 0, 0, 0, 0, 0]);
+const SEED_RATE = Float32Array.from([0, 0.005, 0, 0, 0, 0.001, 0.004, 0.001, 0]);
+const SEED_CAP = Uint8Array.from([0, 4, 0, 0, 0, 2, 5, 2, 0]);
+/** Nectar: chance per pass a well-watered flower (store over NECTAR_WATER) drips a drop: about one every 40 s. */
+const NECTAR_RATE = Float32Array.from([0, 0.0008, 0, 0, 0, 0, 0, 0, 0]);
+const NECTAR_WATER = 0.5;
 
 const DUE_FRUIT = 1;
 const DUE_SEED = 2;
 const DUE_NECTAR = 4;
+
+/**
+ * Flower forms (P.colour bits 4–6; the petal colour is bits 0–2, one of the flower
+ * palette's 8): a daisy (petals up and to the sides round a centre), a tulip (a cup),
+ * a big round bloom, a spike of florets down the top of the stem, and a hanging bell.
+ */
+const F_DAISY = 0;
+const F_TULIP = 1;
+const F_BIG = 2;
+const F_SPIKE = 3;
+const F_BELL = 4;
+const FLOWER_FORMS = 5;
+/** Least stem height of each form, and how much taller it may be. */
+const FORM_HEIGHT = Uint8Array.from([3, 3, 4, 5, 3]);
+const FORM_EXTRA = Uint8Array.from([4, 3, 3, 4, 3]);
+/** The centre's colour for each petal colour (yellow, or orange in a yellow or white flower). */
+const CENTRE = Uint8Array.from([1, 5, 1, 1, 1, 1, 1, 1]);
 
 // ---- pass state (set at the start of each pass; the pass never allocates) ----
 
@@ -345,7 +378,7 @@ function beginPass(): void {
         due |= DUE_FRUIT;
       if (SEED_RATE[sp] > 0 && p.made[id] < SEED_CAP[sp] && RNG.chance(SEED_RATE[sp] * mult))
         due |= DUE_SEED;
-      if (NECTAR_RATE[sp] > 0 && p.water[id] > 0.25 && RNG.chance(NECTAR_RATE[sp] * mult))
+      if (NECTAR_RATE[sp] > 0 && p.water[id] > NECTAR_WATER && RNG.chance(NECTAR_RATE[sp] * mult))
         due |= DUE_NECTAR;
     }
     p.due[id] = due;
@@ -508,14 +541,40 @@ function buriedDepth(i: number): number {
 /** Turns from down to look for room beside a cell: the two diagonals below, then the two sides. */
 const BESIDE = Int8Array.from([1, 7, 2, 6]);
 
-/** A random empty cell diagonally below or beside i (by gravity), or -1. */
-function emptyBeside(i: number): number {
+/**
+ * A random empty cell diagonally below or beside i (by gravity), or one a cell further
+ * out the same way (past a wide bloom's petals); or -1.
+ */
+function dripSpot(i: number): number {
   const type = G.type;
   const d = downDir < 0 ? 0 : downDir;
   const flip = RNG.next() & 1;
   for (let k = 0; k < 4; k++) {
-    const j = i + OFF[(d + BESIDE[k ^ flip]) & 7];
-    if (type[j] === EMPTY) return j;
+    const o = OFF[(d + BESIDE[k ^ flip]) & 7];
+    if (type[i + o] === EMPTY) return i + o;
+    if (type[i + 2 * o] === EMPTY && G.mask[i + 2 * o] === 1) return i + 2 * o;
+  }
+  return -1;
+}
+
+/**
+ * A random cell of material m 2 to SCATTER cells to one side of i (and up to a row
+ * above or below), where a seed or spore lands; or -1 after a few misses.
+ */
+function scatterSpot(i: number, m: number): number {
+  const type = G.type;
+  const mask = G.mask;
+  const n = type.length;
+  const x0 = i % size;
+  for (let tries = 0; tries < 4; tries++) {
+    const side = (upDir + ((RNG.next() & 1) === 1 ? 2 : 6)) & 7;
+    const dist = 2 + RNG.int(SCATTER - 1);
+    const k = i + OFF[side] * dist + OFF[upDir] * (RNG.int(3) - 1);
+    if (k < 0 || k >= n || mask[k] === 0 || type[k] !== m) continue;
+    // Never across the grid's edge (a step left from x = 0 lands on the row above).
+    const dx = (k % size) - x0;
+    if (dx > SCATTER + 1 || dx < -SCATTER - 1) continue;
+    return k;
   }
   return -1;
 }
@@ -547,7 +606,7 @@ function seed(i: number, t: number): void {
   }
   // Aether makes a seed sprout at once.
   if (!touches4(i, AETHER) && ++life[i] < SPROUT_CHECKS) return;
-  sprout(i, t, sp);
+  sprout(i, t, sp === SP_GRASS && g.type[below] === MUD && RNG.chance(MUD_BLOOM) ? SP_FLOWER : sp);
 }
 
 /**
@@ -555,7 +614,8 @@ function seed(i: number, t: number): void {
  * or 0 if it does not sprout there. Any seed buried deep in mud becomes mushrooms,
  * any seed under salt water seaweed, any seed in hot, dry sand a cactus; otherwise
  * each seed has its own soils, and some grow into something new in another soil
- * (grass seeds in mud bloom into flowers), which is how new seeds are discovered.
+ * (flower seeds in ashy dirt grow into berry bushes), which is how new seeds are
+ * discovered. Grass and flower seeds need no water: dirt or mud will do.
  */
 function sproutSpecies(i: number, s: number, below: number, above: number): number {
   const type = G.type;
@@ -574,11 +634,10 @@ function sproutSpecies(i: number, s: number, below: number, above: number): numb
   }
   switch (s) {
     case GRASS_SEED:
-      if (soil === MUD) return SP_FLOWER;
-      return soil === DIRT && moistNear(i) ? SP_GRASS : 0;
+      return soil === DIRT || soil === MUD ? SP_GRASS : 0;
     case FLOWER_SEED:
       if ((soil === DIRT || soil === MUD || soil === ASH) && ashyDirt(i)) return SP_BUSH;
-      return soil === MUD || (soil === DIRT && moistNear(i)) ? SP_FLOWER : 0;
+      return soil === DIRT || soil === MUD ? SP_FLOWER : 0;
     case BERRY_SEED:
       if (soil === CLAY) return SP_OAK;
       return (soil === DIRT || soil === MUD || soil === ASH) && (ashyDirt(i) || moistNear(i))
@@ -626,14 +685,15 @@ function sprout(i: number, s: number, sp: number): void {
   P.species[id] = sp;
   P.up[id] = up;
   P.water[id] = START_WATER;
-  P.colour[id] = RNG.int(4);
+  const form = RNG.int(FLOWER_FORMS);
+  P.colour[id] = RNG.int(8) | (form << 4);
   P.lastCell[id] = i;
   P.cells[id] = 1;
   let height = 0;
   let extra = 0;
   switch (sp) {
     case SP_FLOWER:
-      height = 3 + RNG.int(4);
+      height = FORM_HEIGHT[form] + RNG.int(FORM_EXTRA[form]);
       break;
     case SP_BUSH:
       height = 2 + RNG.int(2);
@@ -696,7 +756,7 @@ function grass(i: number, t: number, a: number): void {
   }
   if (t === GRASS && auxRole(a) === R_STEM) {
     // A growing blade: up to 3 cells tall.
-    if (grewNow(i) || !RNG.chance(0.06)) return;
+    if (grewNow(i) || !RNG.chance(GRASS_GROW)) return;
     const count = (a >>> COUNT_SHIFT) & 31;
     const j = i + OFF[upDir];
     if (count > 0 && type[j] === EMPTY) place(j, GRASS, packAux(0, R_STEM, upDir, count - 1));
@@ -706,19 +766,20 @@ function grass(i: number, t: number, a: number): void {
   if (((i * 3 + pass) & 15) !== 0) return;
   const below = type[i + OFF[downDir]];
   if (below === DIRT || below === MUD) {
-    const moist = moistNear(i + OFF[downDir]);
+    // Grass lives on any dirt or mud; only scorching ground dries it (and frost, above).
+    const scorched = g.temp[i + OFF[downDir]] >= GRASS_SCORCH;
     if (t === GRASS) {
-      if (!moist) {
+      if (scorched) {
         if (RNG.chance(0.03)) type[i] = DRY_GRASS;
-      } else if (RNG.chance(0.06)) spreadGrass(i);
-    } else if (moist && RNG.chance(0.2)) type[i] = GRASS;
+      } else if (RNG.chance(GRASS_SPREAD)) spreadGrass(i);
+    } else if (!scorched && g.temp[i] > FROST && RNG.chance(0.2)) type[i] = GRASS;
   } else if ((below === GRASS || below === DRY_GRASS) && below !== t) {
     // A blade's upper cells follow its base, green or dry.
     type[i] = below;
   }
 }
 
-/** A grass base at i plants a new blade on wet dirt a few cells away. */
+/** A grass base at i plants a new blade on dirt or mud a few cells away. */
 function spreadGrass(i: number): void {
   const type = G.type;
   const x0 = i % size;
@@ -731,7 +792,8 @@ function spreadGrass(i: number): void {
     const y = y0 + dy;
     if (y < 1 || y >= size - 1) continue;
     const k = y * size + x;
-    if (type[k] === EMPTY && type[k - up] === DIRT && G.mask[k] === 1) {
+    const under = type[k - up];
+    if (type[k] === EMPTY && (under === DIRT || under === MUD) && G.mask[k] === 1) {
       place(k, GRASS, packAux(0, R_STEM, upDir, RNG.int(3)));
       return;
     }
@@ -764,7 +826,7 @@ function part(i: number, t: number, a: number): void {
     p.water[id] = 1;
     if (st === PLANT_DEAD) p.state[id] = PLANT_GROWING;
   }
-  if (t === ROOT || t === MUSHROOM) drink(i, id);
+  if (t === ROOT || t === MUSHROOM) drink(i, id, sp);
   else if (t === SEAWEED && touches4(i, SALT_WATER)) {
     const w = p.water[id] + 0.01;
     p.water[id] = w < 1 ? w : 1;
@@ -796,7 +858,7 @@ function part(i: number, t: number, a: number): void {
     if ((due & DUE_FRUIT) !== 0 && (t === LEAVES || t === NEEDLES)) hangFruit(i, id, sp);
     if (role === R_BLOOM) {
       if ((due & DUE_NECTAR) !== 0) {
-        const k = emptyBeside(i);
+        const k = dripSpot(i);
         if (k >= 0) {
           placeCell(g, k, NECTAR, RNG.next());
           reportCreated(EV, NECTAR, k);
@@ -805,7 +867,8 @@ function part(i: number, t: number, a: number): void {
         }
       }
       if ((due & DUE_SEED) !== 0) {
-        const k = emptyBeside(i);
+        let k = scatterSpot(i, EMPTY);
+        if (k < 0) k = dripSpot(i);
         if (k >= 0) {
           placeCell(g, k, SEED_OF[sp], RNG.next());
           reportCreated(EV, SEED_OF[sp], k);
@@ -814,14 +877,13 @@ function part(i: number, t: number, a: number): void {
         }
       }
     } else if (t === SEAWEED && (due & DUE_SEED) !== 0) {
-      for (let d = 0; d < 8; d += 2) {
-        const k = i + OFF[d];
-        if (g.type[k] !== SALT_WATER) continue;
+      // A spore drifts off through the water a few cells away, to start a new clump.
+      const k = scatterSpot(i, SALT_WATER);
+      if (k >= 0) {
         placeCell(g, k, SEAWEED_SPORE, RNG.next());
         reportCreated(EV, SEAWEED_SPORE, k);
         p.made[id]++;
         p.due[id] &= ~DUE_SEED;
-        break;
       }
     }
   }
@@ -839,7 +901,7 @@ function part(i: number, t: number, a: number): void {
 }
 
 /** A root (or a mushroom's stalk) drinks from wet soil within 3 cells: two samples a pass. */
-function drink(i: number, id: number): void {
+function drink(i: number, id: number, sp: number): void {
   const type = G.type;
   const x0 = i % size;
   const y0 = (i / size) | 0;
@@ -849,7 +911,10 @@ function drink(i: number, id: number): void {
     const x = x0 + (r & 7) - 3;
     const y = y0 + ((r >>> 3) & 7) - 3;
     if (x < 0 || y < 0 || x >= size || y >= size) continue;
-    if (MOIST[type[y * size + x]] === 1) w += DRINK;
+    const t = type[y * size + x];
+    if (MOIST[t] === 1) w += DRINK;
+    // Roots lie in the soil too, so in a crowded meadow they count as dirt.
+    else if ((t === DIRT || t === ROOT) && DIRT_FED[sp] === 1 && w < DIRT_CAP) w += DIRT_DRINK;
   }
   P.water[id] = w < 1 ? w : 1;
 }
@@ -1003,16 +1068,26 @@ function stem(
     case SP_CACTUS:
       grow(j + OFF[(dir + 6) & 7], CACTUS, id, id, sp);
       break;
-    case SP_FLOWER:
-      if (nc === 2 && RNG.chance(0.6))
+    case SP_FLOWER: {
+      const form = P.colour[id] >> 4;
+      if (form === F_SPIKE && nc >= 1 && nc <= 3) {
+        // Florets down the top of the stem, on alternate sides.
+        const k = j + OFF[(dir + ((nc & 1) === 1 ? 2 : 6)) & 7];
+        if (canGrow(G.type[k], sp)) placeFlower(k, id, R_NONE, P.colour[id] & 7);
+      } else if ((nc === 2 || (nc === 4 && form !== F_SPIKE)) && RNG.chance(0.6))
         grow(j + OFF[(dir + (RNG.chance(0.5) ? 2 : 6)) & 7], STEM, id, id, sp); // a leaf
       break;
+    }
   }
   return j;
 }
 
-/** Turns from up: a flower's petals, and a bush's branches in the order they are tried. */
-const PETALS = Int8Array.from([0, 2, 6]);
+/** Turns from up: each flower form's petals round its centre, and a bush's branches in the order they are tried. */
+const PETALS_DAISY = Int8Array.from([0, 2, 6]);
+const PETALS_TULIP = Int8Array.from([1, 7, 2, 6]);
+const PETALS_BIG = Int8Array.from([0, 1, 7, 2, 6, 3, 5]);
+const PETALS_SPIKE = Int8Array.from([0]);
+const PETALS_BELL = Int8Array.from([2, 6, 3, 5]);
 const BUSH_BRANCHES = Int8Array.from([0, 1, 7, 2, 6]);
 
 /** The stem is as tall as it grows: a flower opens, a tree spreads its crown, and so on. */
@@ -1021,11 +1096,22 @@ function finishStem(i: number, id: number, sp: number, dir: number): void {
   g.aux[i] = id;
   switch (sp) {
     case SP_FLOWER: {
-      // Petals round a centre of another colour.
-      const col = P.colour[id];
-      placeFlower(i, id, R_BLOOM, col === 1 ? 2 : 1);
-      for (let s = 0; s < 3; s++) {
-        const k = i + OFF[(dir + PETALS[s]) & 7];
+      // Petals round a centre: daisies and big blooms have a centre of another colour.
+      const col = P.colour[id] & 7;
+      const form = P.colour[id] >> 4;
+      const petals =
+        form === F_TULIP
+          ? PETALS_TULIP
+          : form === F_BIG
+            ? PETALS_BIG
+            : form === F_SPIKE
+              ? PETALS_SPIKE
+              : form === F_BELL
+                ? PETALS_BELL
+                : PETALS_DAISY;
+      placeFlower(i, id, R_BLOOM, form === F_DAISY || form === F_BIG ? CENTRE[col] : col);
+      for (let s = 0; s < petals.length; s++) {
+        const k = i + OFF[(dir + petals[s]) & 7];
         if (canGrow(g.type[k], sp)) placeFlower(k, id, R_NONE, col);
       }
       break;

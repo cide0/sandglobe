@@ -19,7 +19,8 @@ import { COLORS, packHex } from './color';
 import { drawBack, drawFront, globeLayout, integerScale, type GlobeLayout } from './globe';
 import { drawCreatures, type SpriteAtlas } from './sprites';
 
-const SHADES = 4;
+/** Colours per material in the lookup table (palettes of 4 repeat; flowers use 8). */
+const SHADES = 8;
 /** Liquid shades by depth (see Material.palette): the surface, just below, body, depths. */
 const SURFACE = 0;
 const BELOW = 1;

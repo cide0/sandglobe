@@ -153,7 +153,7 @@ export const DISCOVERIES: readonly Discovery[] = [
     material: GRASS_SEED,
     colors: ['#9bc45a', '#c9b46a', '#7ea544'],
     recipe: 'In the globe from the start.',
-    description: 'Tiny seeds. Planted in dirt, they will sprout into grass.',
+    description: 'Tiny seeds. Planted in dirt or mud, they sprout into grass that spreads.',
   },
 
   // Tier 1.
@@ -282,10 +282,11 @@ export const DISCOVERIES: readonly Discovery[] = [
     tier: 1,
     from: ['grass-seeds', 'mud'],
     colors: ['#e98aa2', '#f4d35e', '#7ea544'],
-    recipe: 'Grass seeds planted in mud bloom into flowers.',
+    recipe: 'Some grass seeds planted in mud bloom into flowers.',
     hint: 'A humble seed in rich, wet ground dreams of colour.',
     clue: 'Plant grass seeds in mud.',
-    description: 'Seeds that grow into flowers, which drip nectar.',
+    description:
+      'Seeds that grow into flowers of many shapes and colours, in dirt or mud. They spread, and drip nectar when watered.',
   },
 
   // Tier 2.
@@ -375,9 +376,9 @@ export const DISCOVERIES: readonly Discovery[] = [
     tier: 2,
     from: ['flower-seeds'],
     colors: ['#f4c74a', '#e6b13a', '#ffd970'],
-    recipe: 'Grown flowers drip it.',
-    hint: 'Bees know where to find this sweet drop.',
-    clue: 'Grow flowers and wait for them to drip.',
+    recipe: 'Grown flowers drip it, when their roots are wet.',
+    hint: 'Bees know where to find this sweet drop: on flowers that never go thirsty.',
+    clue: 'Grow flowers in mud or beside water, and wait for them to drip.',
     description: 'Thin and golden. Warmed, it turns into honey.',
   },
   {

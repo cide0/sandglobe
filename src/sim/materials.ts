@@ -723,7 +723,16 @@ const ENTRIES: Entry[] = [
     // A flower's colour is its plant's: the cell's shade is set, not random.
     id: FLOWER,
     name: 'flower',
-    palette: ['#f27fa6', '#f4d35e', '#f6f0ff', '#b58cf2'],
+    palette: [
+      '#f27fa6', // pink
+      '#f4d35e', // yellow
+      '#f6f0ff', // white
+      '#b58cf2', // lilac
+      '#e8483f', // red
+      '#f5963a', // orange
+      '#6f9bef', // blue
+      '#d659c9', // magenta
+    ],
     igniteAt: 180,
     burnLife: 10,
   }),
