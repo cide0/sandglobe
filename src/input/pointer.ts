@@ -2,30 +2,39 @@ import { onWood } from '../render/globe';
 import type { Renderer } from '../render/renderer';
 import type { Ball } from '../sim/ball';
 import { SPECIES_OF_EGG } from '../creatures/species';
-import { layEgg } from '../creatures/store';
+import { grab, letGo, moveHold, pickCreature } from '../creatures/hold';
+import { layEgg, type Creatures } from '../creatures/store';
 import { placeStick } from '../sim/dynamite';
 import { DYNAMITE } from '../sim/materials';
 import { paintStroke } from '../sim/brush';
 import type { World } from '../sim/step';
 import { brushMaterial, brushRadius, brushSpray, type ToolState } from '../ui/tools';
 
-type Mode = 'idle' | 'pour' | 'shake' | 'turn';
+type Mode = 'idle' | 'pour' | 'hold' | 'shake' | 'turn';
 
 /** Art pixels beyond the glass that still count as grabbing it, so it is easy to catch with a finger. */
 const GLASS_GRAB = 28;
 /** Art pixels round the wood of the base that still count as grabbing it (never the glass rim). */
 const BASE_GRAB = 3;
+/**
+ * How near an animal a press picks it up, in CSS pixels: a finger within FINGER_REACH
+ * of its middle, a mouse or pen within MOUSE_MARGIN of its body.
+ */
+const FINGER_REACH = 16;
+const MOUSE_MARGIN = 5;
 
 /**
  * Every pointer on the globe (mouse, pen, fingers), in one code path:
  * - one pointer pressed inside the ball pours (or erases) while held, even when still;
+ * - one pointer pressed on an animal (unless erasing) picks it up and drags it about
+ *   until it is let go; a pour that passes over one just pours on;
  * - one pointer pressed on the glass (or just outside it) grabs the ball to shake:
  *   it follows the drag on a spring, as hard and in any direction, and springs back;
  * - one pointer pressed on the wood of the base (not the glass rim it holds) turns
  *   the whole globe round its centre, following the pointer's angle; it stays where
  *   it is let go (upright if close);
- * - a second finger anywhere turns the gesture into a shake, so phones can shake
- *   without aiming. It keeps shaking until every finger is up.
+ * - a second finger anywhere turns the gesture into a shake (dropping the animal), so
+ *   phones can shake without aiming. It keeps shaking until every finger is up.
  * Positions go through the globe as drawn (shifted and turned), so you pour and grab
  * what you see. Painting happens once per sim tick in apply(), not in the event
  * handlers, so the pour rate does not depend on how often the browser sends events.
@@ -59,6 +68,7 @@ export class PointerInput {
     private readonly renderer: Renderer,
     private readonly tools: ToolState,
     private readonly ball: Ball,
+    private readonly creatures: Creatures,
   ) {
     canvas.addEventListener('pointerdown', this.onDown);
     canvas.addEventListener('pointermove', this.onMove);
@@ -98,12 +108,25 @@ export class PointerInput {
     if (this.released) this.pourId = null;
   }
 
+  /** The animal a press at this client position would pick up, or -1. */
+  private animalAt(cx: number, cy: number, pointerType: string): number {
+    if (this.tools.erasing) return -1;
+    const [x, y] = this.renderer.toGlobe(cx, cy);
+    const px = this.pixel();
+    return pointerType === 'touch'
+      ? pickCreature(this.creatures, x, y, 0, FINGER_REACH / px)
+      : pickCreature(this.creatures, x, y, MOUSE_MARGIN / px, 0);
+  }
+
   /** What a press at this client position would grab. */
-  private hit(cx: number, cy: number): Mode {
+  private hit(cx: number, cy: number, pointerType: string): Mode {
     const [x, y] = this.renderer.toGlobe(cx, cy, this.ball.rotation);
     const l = this.renderer.layout;
     const d = Math.hypot(x - l.cx, y - l.cy);
-    if (d < l.radius) return 'pour'; // round: the same whichever way it is turned
+    if (d < l.radius) {
+      // (Round: the same whichever way it is turned.)
+      return this.animalAt(cx, cy, pointerType) >= 0 ? 'hold' : 'pour';
+    }
     // Only the wood itself turns; the glass rim where it sits in the collar still shakes.
     if (onWood(l, x, y, BASE_GRAB)) return 'turn';
     if (d < l.radius + GLASS_GRAB) return 'shake';
@@ -149,8 +172,8 @@ export class PointerInput {
   private readonly onDown = (e: PointerEvent): void => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
     const first = this.pointers.size === 0;
-    const grab = first ? this.hit(e.clientX, e.clientY) : 'shake';
-    if (grab === 'idle') return; // empty space beside the globe
+    const press = first ? this.hit(e.clientX, e.clientY, e.pointerType) : 'shake';
+    if (press === 'idle') return; // empty space beside the globe
     e.preventDefault();
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try {
@@ -160,12 +183,13 @@ export class PointerInput {
     }
 
     if (!first) {
-      // A second finger: stop pouring or turning and shake with all of them.
+      // A second finger: stop pouring, dragging or turning and shake with all of them.
       this.pourId = null;
+      letGo(this.creatures);
       this.anchorShake();
       return;
     }
-    if (grab === 'pour') {
+    if (press === 'pour') {
       this.mode = 'pour';
       this.pourId = e.pointerId;
       [this.x, this.y] = this.renderer.toGlobe(e.clientX, e.clientY);
@@ -173,7 +197,12 @@ export class PointerInput {
       this.lastY = this.y;
       this.painted = false;
       this.released = false;
-    } else if (grab === 'turn') {
+    } else if (press === 'hold') {
+      this.mode = 'hold';
+      const [x, y] = this.renderer.toGlobe(e.clientX, e.clientY);
+      grab(this.creatures, this.animalAt(e.clientX, e.clientY, e.pointerType), x, y);
+      this.canvas.style.cursor = 'grabbing';
+    } else if (press === 'turn') {
       this.mode = 'turn';
       this.turnAngle = this.angleAt(e.clientX, e.clientY);
       this.canvas.style.cursor = 'grabbing';
@@ -187,8 +216,8 @@ export class PointerInput {
     if (!p) {
       // Hovering with a mouse: show what a press would do.
       if (e.pointerType === 'mouse' && this.pointers.size === 0) {
-        const grab = this.hit(e.clientX, e.clientY);
-        this.canvas.style.cursor = grab === 'pour' ? 'crosshair' : grab === 'idle' ? '' : 'grab';
+        const press = this.hit(e.clientX, e.clientY, e.pointerType);
+        this.canvas.style.cursor = press === 'pour' ? 'crosshair' : press === 'idle' ? '' : 'grab';
       }
       return;
     }
@@ -196,6 +225,11 @@ export class PointerInput {
     p.y = e.clientY;
     if (this.mode === 'pour' && e.pointerId === this.pourId) {
       [this.x, this.y] = this.renderer.toGlobe(e.clientX, e.clientY);
+    } else if (this.mode === 'hold') {
+      const [x, y] = this.renderer.toGlobe(e.clientX, e.clientY);
+      moveHold(this.creatures, x, y);
+      // It died, or the ball was emptied: this press is over.
+      if (this.creatures.hold.slot < 0) this.canvas.style.cursor = '';
     } else if (this.mode === 'shake') {
       const [x, y] = this.centroid();
       const px = this.pixel();
@@ -225,6 +259,7 @@ export class PointerInput {
       this.ball.release();
     }
     if (this.mode === 'turn') this.ball.releaseTurn();
+    if (this.mode === 'hold') letGo(this.creatures);
     if (this.pointers.size === 0) {
       this.mode = 'idle';
       this.canvas.style.cursor = '';

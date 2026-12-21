@@ -1,5 +1,6 @@
 import {
   ACID,
+  CAT_EGG,
   CHICKEN_EGG,
   DUCK_EGG,
   FISH_ROE,
@@ -393,7 +394,7 @@ export const DISCOVERIES: readonly Discovery[] = [
     recipe: 'Flower seeds planted in soil mixed with ash.',
     hint: 'Flowers fed by the leftovers of a fire bear fruit.',
     clue: 'Mix ash into dirt and plant flower seeds there.',
-    description: 'Seeds that grow into berry bushes.',
+    description: 'Seeds that grow into berry bushes, in dirt or mud.',
   },
   {
     key: 'chicken-egg',
@@ -421,7 +422,8 @@ export const DISCOVERIES: readonly Discovery[] = [
     recipe: 'Berry seeds planted in clay.',
     hint: 'A seed in heavy ground grows something mighty.',
     clue: 'Plant berry seeds in clay.',
-    description: 'Seeds of the oak tree. Shake a grown oak and they drop.',
+    description:
+      'Plant one on dirt or mud: it grows into a big oak. Shake a grown oak and more drop.',
   },
   {
     key: 'wood',
@@ -792,6 +794,19 @@ export const DISCOVERIES: readonly Discovery[] = [
     hint: 'Tame the black powder: wrap it in soft earth, then light it.',
     clue: 'Bury gunpowder in clay, then set it off with fire or lava.',
     description: 'One stick per tap. Its fuse burns for 3 seconds, then it blows a big crater.',
+  },
+  {
+    key: 'cat-egg',
+    material: CAT_EGG,
+    name: 'Cat egg',
+    kind: 'egg',
+    tier: 5,
+    from: ['fish-roe'],
+    colors: ['#f0a04a', '#b85e22', '#ffe0b0'],
+    recipe: 'A fish lies out of the water for a few seconds.',
+    hint: 'Something with whiskers smells a fish that has lost its pond.',
+    clue: 'Leave a fish out of the water for a few seconds.',
+    description: 'Hatches into a tabby kitten that pounces, naps and hates getting wet.',
   },
 ];
 

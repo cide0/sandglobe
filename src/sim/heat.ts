@@ -4,6 +4,14 @@ import { blast, burnFuse, stickCentre } from './dynamite';
 import { reportCreated, type SimEvents } from './events';
 import { FLAG_ANCHORED, FLAG_BURNING, type Grid } from './grid';
 import {
+  airBeside,
+  besidePlantFire,
+  burnPlant,
+  burnsInPlace,
+  lightPlant,
+  tooWet,
+} from './plantFire';
+import {
   BURIED_TO,
   BRICK,
   BURN_LIFE,
@@ -15,9 +23,9 @@ import {
   EMPTY,
   EXPLOSIVE,
   FAMILY,
-  FAMILY_GAS,
   FAMILY_LIQUID,
   FAMILY_POWDER,
+  FAMILY_STATIC,
   FIRE,
   GUNPOWDER,
   HOT_ALT,
@@ -27,6 +35,7 @@ import {
   IGNITE_AT,
   INV_CAPACITY,
   POOL_FIRE,
+  SEAWEED_SPORE,
   SOURCE,
   SOURCE_COLD,
   SOURCE_HOT,
@@ -64,7 +73,7 @@ export const CLAY_PACKED = 0.4;
  * right and lower neighbours (so by the time a cell is reached, all four of its
  * exchanges have happened), drifts towards the ball's temperature (the glass cools
  * the ball, or a cold scene chills it), and then changes with its temperature: melting, boiling, freezing, catching
- * fire, baking when buried, or exploding. A burning pool's surface burns here too (burning.ts). Fire and sparks stay at their own heat;
+ * fire, baking when buried, or exploding. A burning pool's surface and burning plants burn here too (burning.ts, plantFire.ts). Fire and sparks stay at their own heat;
  * snow pulls itself back to its own cold unless warmed right past melting; lava
  * drifts back to its own heat, so only something cold enough makes it set.
  * Rounding is dithered by a hash of the cell and the tick, so small flows still move.
@@ -135,6 +144,9 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
           continue;
         }
         if (touchesFlame(type, i, size) && lightSurface(g, i)) continue;
+      } else if ((flags[i] & FLAG_BURNING) !== 0 && FAMILY[a] === FAMILY_STATIC) {
+        burnPlant(g, rng, events, i);
+        continue;
       }
 
       // Changes of state.
@@ -150,7 +162,16 @@ export function stepHeat(g: Grid, rng: Rng, events: SimEvents, tick: number): vo
           explode(g, rng, events, x, y);
         } else if (POOL_FIRE[a] === 1) {
           lightSurface(g, i); // only its open surface burns (burning.ts)
-        } else if (touchesAir(type, i, size)) {
+        } else if (
+          burnsInPlace(g, i) &&
+          (BURIED_TO[a] === 0 || airBeside(type, i, size) || besidePlantFire(g, i))
+        ) {
+          // A grown plant, down to its roots (plantFire.ts). Only wood and leaves baked
+          // without air, away from a plant on fire, turn to coal and oil (below).
+          lightPlant(g, i);
+        } else if (a === SEAWEED_SPORE && tooWet(g, i)) {
+          continue;
+        } else if (airBeside(type, i, size)) {
           change(g, rng, events, i, FIRE, ti);
           g.life[i] = BURN_LIFE[a];
         } else if (BURIED_TO[a] !== 0) {
@@ -174,24 +195,6 @@ function change(g: Grid, rng: Rng, events: SimEvents, i: number, m: number, ti: 
   placeCell(g, i, m, rng.next());
   if (SOURCE[m] !== SOURCE_HOT) g.temp[i] = ti;
   reportCreated(events, m, i);
-}
-
-/** True if a side of cell i is open to air (empty or gas, flames included). */
-function touchesAir(type: Uint8Array, i: number, size: number): boolean {
-  const u = type[i - size];
-  const d = type[i + size];
-  const l = type[i - 1];
-  const r = type[i + 1];
-  return (
-    u === EMPTY ||
-    d === EMPTY ||
-    l === EMPTY ||
-    r === EMPTY ||
-    FAMILY[u] === FAMILY_GAS ||
-    FAMILY[d] === FAMILY_GAS ||
-    FAMILY[l] === FAMILY_GAS ||
-    FAMILY[r] === FAMILY_GAS
-  );
 }
 
 /**

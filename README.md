@@ -14,6 +14,7 @@ The game is being built in milestones (see the [build plan](docs/Pixel%20sand%20
 
 - Pick a material and pour it into the ball with a finger or the mouse.
 - Shake the ball by dragging its wooden base, with two fingers, with the Shake button, or by shaking your phone.
+- Pick up an animal with a finger or the mouse, drag it about and let it go.
 - Combine materials to discover new ones, plant seeds, and hatch eggs.
 
 Playable now: sand and water. Press inside the ball to pour, and hold still to keep pouring. **Size** cycles the brush, **Erase** removes material and **Clear** empties the ball. On a keyboard: 1–9 pick a material, E toggles the eraser, and [ and ] change the brush size.

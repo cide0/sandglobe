@@ -4,7 +4,8 @@
 //
 // Each pixel's colour stands for a material (or an animal, or a marked point such
 // as the volcano's vent), as listed in src/scenes/legend.json; src/scenes/build.ts
-// reads the image back the same way. The images can be repainted by hand in any
+// reads the image back the same way. A tree's wood is 'trunk' (animals walk past it),
+// anything built of it is 'wood' (solid). The images can be repainted by hand in any
 // pixel editor (Aseprite, Piskel) using the legend's exact colours; running this
 // script again overwrites them.
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -121,18 +122,18 @@ function grass(l, top, x0, x1, random) {
 function tree(l, x, groundY, height, crown, random) {
   const top = groundY - height;
   l.ellipse(x, top, crown, crown * 0.8, 'leaves', random, 0.35);
-  for (let y = top + 2; y <= groundY + 2; y++) l.rect(x - 1, y, x + 1, y, 'wood');
+  for (let y = top + 2; y <= groundY + 2; y++) l.rect(x - 1, y, x + 1, y, 'trunk');
   // Two branches up into the crown.
   for (let k = 0; k < crown * 0.6; k++) {
-    l.set(x - 2 - k * 0.8, top + 4 - k * 0.6, 'wood');
-    l.set(x + 2 + k * 0.8, top + 6 - k * 0.6, 'wood');
+    l.set(x - 2 - k * 0.8, top + 4 - k * 0.6, 'trunk');
+    l.set(x + 2 + k * 0.8, top + 6 - k * 0.6, 'trunk');
   }
 }
 
 /** A pine: a thin trunk and stacked tiers of needles, widest at the bottom. */
 function pine(l, x, groundY, height) {
   const top = groundY - height;
-  for (let y = top + 3; y <= groundY + 2; y++) l.rect(x, y, x + 1, y, 'wood');
+  for (let y = top + 3; y <= groundY + 2; y++) l.rect(x, y, x + 1, y, 'trunk');
   const tiers = 4;
   for (let k = 0; k < tiers; k++) {
     const apex = top + k * (height / (tiers + 1)) * 0.9;
@@ -247,7 +248,7 @@ function beach() {
   for (let k = 0; k < 64; k++) {
     tx = baseX + (k / 64) ** 2 * 24;
     ty = baseY - k;
-    l.rect(Math.round(tx) - 1, Math.round(ty), Math.round(tx) + 1, Math.round(ty), 'wood');
+    l.rect(Math.round(tx) - 1, Math.round(ty), Math.round(tx) + 1, Math.round(ty), 'trunk');
   }
   // Fronds: each an arc out from the crown, thick at the middle and drooping at the tip.
   for (const [dir, lift, droop] of [

@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ADULT,
   BABY,
+  CAT,
   CHICK,
   DOG,
   DUCK,
@@ -12,6 +13,7 @@ import {
   fishColour,
   fishForm,
   PENGUIN,
+  SPECIES_OF_EGG,
   SQUIRREL,
   TURTLE,
   UNICORN,
@@ -19,10 +21,12 @@ import {
 import {
   creatureCount,
   layEgg,
+  removeCreature,
   S_ACT,
   S_DIZZY,
   S_DYING,
   S_FLY,
+  S_SLEEP,
   S_SWIM,
   S_TUMBLE,
   S_WALK,
@@ -32,10 +36,12 @@ import {
 } from '../src/creatures/store';
 import { DYING_TICKS, GROW_TICKS, HATCH_TICKS, WING_TICKS } from '../src/creatures/update';
 import { dissolveStep, paintDisc, placeCell } from '../src/sim/brush';
+import { drainCreated } from '../src/sim/events';
 import { emptyCell, idx } from '../src/sim/grid';
 import {
   AETHER,
   CACTUS,
+  CAT_EGG,
   DIRT,
   LAVA,
   LEAVES,
@@ -145,8 +151,11 @@ describe('animals', () => {
     const c = w.grid.creatures;
     let most = c.x[k];
     for (let t = 0; t < ticks; t++) {
-      if (c.state[k] !== S_SWIM) c.state[k] = S_WALK;
-      c.timer[k] = 100;
+      // (A cat's leap over a wall is its own move: it is left to finish.)
+      if (c.state[k] !== S_ACT) {
+        if (c.state[k] !== S_SWIM) c.state[k] = S_WALK;
+        c.timer[k] = 100;
+      }
       c.facing[k] = 1;
       step(w);
       most = Math.max(most, c.x[k]);
@@ -179,6 +188,39 @@ describe('animals', () => {
       const k = spawnCreature(g.creatures, sp, ADULT, 14, 49, true);
       expect(walkRight(w, k, 600), `species ${sp}`).toBeGreaterThan(44);
       g.creatures.species[k] = 0;
+    }
+  });
+
+  it('walks over the foot of a trunk that goes down into the ground', { timeout: 30_000 }, () => {
+    // On the flat, and up and down a slope: the trunk in the soil is no pit.
+    for (const slope of [0, 0.4]) {
+      for (const width of [2, 3, 6]) {
+        const w = world(64, 2);
+        const g = w.grid;
+        for (let x = 4; x <= 60; x++)
+          fillRect(w, x, 50 - Math.round((x - 32) * slope), x, 61, DIRT);
+        const top = 50 - Math.round((30 - 32) * slope);
+        growPlant(w)(30, top - 16, 29 + width, top + 5, WOOD);
+        for (const sp of [CHICK, TURTLE, DOG, SQUIRREL]) {
+          for (const stage of [BABY, ADULT]) {
+            for (const right of [true, false]) {
+              const c = g.creatures;
+              const x0 = right ? 20 : 46;
+              const k = spawnCreature(c, sp, stage, x0, 46 - Math.round((x0 - 32) * slope), right);
+              for (let t = 0; t < 600 && (right ? c.x[k] < 42 : c.x[k] > 24); t++) {
+                c.state[k] = S_WALK;
+                c.timer[k] = 100;
+                c.facing[k] = right ? 1 : -1;
+                step(w);
+              }
+              const label = `species ${sp}, stage ${stage}, width ${width}, slope ${slope}`;
+              if (right) expect(c.x[k], label).toBeGreaterThanOrEqual(42);
+              else expect(c.x[k], label).toBeLessThanOrEqual(24);
+              removeCreature(c, k);
+            }
+          }
+        }
+      }
     }
   });
 
@@ -496,6 +538,138 @@ describe('animals', () => {
     expect(count(w.grid, SAND)).toBe(sandBefore);
   });
 
+  it('a cat egg hatches into a kitten that grows into a cat, and is saved with the globe', () => {
+    expect(SPECIES_OF_EGG[CAT_EGG]).toBe(CAT);
+    const w = world(64, 25);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = layEgg(c, SPECIES_OF_EGG[CAT_EGG], 32, 40);
+    run(w, HATCH_TICKS + 1);
+    expect([c.species[k], c.stage[k]]).toEqual([CAT, BABY]);
+    run(w, GROW_TICKS);
+    expect([c.species[k], c.stage[k]]).toEqual([CAT, ADULT]);
+    const w2 = world(64, 26);
+    expect(decodeGlobe(w2.grid, encodeGlobe(w.grid), w2.rng)).toBe(true);
+    expect(w2.grid.creatures.species[firstSlot(w2.grid.creatures)]).toBe(CAT);
+  });
+
+  it('a cat crouches, then pounces: a leap forward, landing on its feet; it harms nobody', () => {
+    const w = world(64, 27);
+    floor(w);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CAT, ADULT, 32, 49, true);
+    const chick = spawnCreature(c, CHICK, ADULT, 40, 49, true);
+    let pounces = 0;
+    for (let n = 0; n < 200 && pounces < 3; n++) {
+      while (c.state[k] !== S_ACT) step(w);
+      c.x[k] = 24;
+      c.facing[k] = 1;
+      let crouched = 0;
+      let highest = 49;
+      while (c.state[k] === S_ACT) {
+        if (c.ground[k] === 1 && c.vx[k] === 0) crouched++;
+        highest = Math.min(highest, c.y[k]);
+        step(w);
+      }
+      expect(crouched).toBeGreaterThan(15);
+      expect(highest).toBeLessThan(46);
+      expect(c.x[k]).toBeGreaterThan(32);
+      expect(c.ground[k]).toBe(1);
+      pounces++;
+    }
+    expect(pounces).toBe(3);
+    expect(c.species[chick]).toBe(CHICK);
+    expect(c.state[chick]).not.toBe(S_DYING);
+  });
+
+  it('a cat naps much more than the others', () => {
+    const asleep = (sp: number): number => {
+      const w = world(64, 28);
+      floor(w);
+      const c = w.grid.creatures;
+      const k = spawnCreature(c, sp, ADULT, 32, 49, true);
+      let n = 0;
+      for (let t = 0; t < 12000; t++) {
+        step(w);
+        if (c.state[k] === S_SLEEP) n++;
+      }
+      return n;
+    };
+    const cat = asleep(CAT);
+    expect(cat).toBeGreaterThan(12000 * 0.3);
+    expect(cat).toBeGreaterThan(asleep(SQUIRREL) * 1.5);
+  }, 30000);
+
+  it('a cat keeps its paws dry: it neither walks nor pounces into a pool', () => {
+    for (const seed of [29, 30]) {
+      const w = world(64, seed);
+      fillRect(w, 4, 50, 34, 61, DIRT);
+      fillRect(w, 35, 56, 60, 61, DIRT);
+      fillRect(w, 35, 50, 60, 55, WATER);
+      run(w, 60);
+      const c = w.grid.creatures;
+      const k = spawnCreature(c, CAT, ADULT, 22, 49, true);
+      let nearest = 0;
+      for (let t = 0; t < 8000; t++) {
+        step(w);
+        expect(c.wet[k], `tick ${t}`).toBe(0);
+        nearest = Math.max(nearest, c.x[k]);
+      }
+      expect(nearest).toBeGreaterThan(26); // it does go up to the water's edge
+    }
+  }, 30000);
+
+  it('a cat hops over a wall 5 high', () => {
+    const w = world(64, 2);
+    floor(w);
+    fillRect(w, 34, 45, 36, 49, WOOD);
+    for (const stage of [BABY, ADULT]) {
+      const k = spawnCreature(w.grid.creatures, CAT, stage, 20, 49, true);
+      expect(walkRight(w, k, 400), `stage ${stage}`).toBeGreaterThan(42);
+      w.grid.creatures.species[k] = 0;
+    }
+  });
+
+  it('a cat that falls into the water climbs out onto a bank higher than the water', () => {
+    const w = world(64, 2);
+    floor(w);
+    fillRect(w, 36, 40, 60, 49, WOOD); // the bank's top, 3 rows above the water
+    fillRect(w, 4, 43, 35, 49, WATER);
+    run(w, 60);
+    for (const stage of [BABY, ADULT]) {
+      const k = spawnCreature(w.grid.creatures, CAT, stage, 20, 44, true);
+      expect(walkRight(w, k, 900), `stage ${stage}`).toBeGreaterThan(42);
+      expect(Math.round(w.grid.creatures.y[k])).toBe(39);
+      w.grid.creatures.species[k] = 0;
+    }
+  });
+
+  it('a fish out of the water for a few seconds draws a cat; a quick flop does not', () => {
+    const w = world(64, 31);
+    floor(w);
+    const c = w.grid.creatures;
+    const found = (): boolean => {
+      let hit = false;
+      drainCreated(w.events, (m) => {
+        if (m === CAT_EGG) hit = true;
+      });
+      return hit;
+    };
+    const k = spawnCreature(c, FISH, ADULT, 32, 49, true);
+    run(w, 120);
+    expect(found()).toBe(false);
+    // A dip in the water, and the wait starts afresh.
+    const pool = fillRect(w, 10, 40, 54, 49, WATER);
+    expect(pool).toBeGreaterThan(0);
+    run(w, 5);
+    for (let i = 0; i < w.grid.type.length; i++) if (w.grid.type[i] === WATER) emptyCell(w.grid, i);
+    run(w, 120);
+    expect(found()).toBe(false);
+    run(w, 120);
+    expect(found()).toBe(true);
+    expect(c.species[k]).toBe(FISH); // the fish is none the worse for it
+  });
+
   it('a duck dives for seaweed and eats it', () => {
     const w = world(64, 20);
     fillRect(w, 4, 30, 60, 61, SALT_WATER);
@@ -554,6 +728,16 @@ describe('animals', () => {
     expect(c.state[k]).not.toBe(S_FLY);
     expect(c.ground[k] === 1 || c.wet[k] > 0).toBe(true);
     expect(allInside(w)).toBe(true);
+  });
+
+  it('Aether gives a cat wings too', () => {
+    const w = world(64, 21);
+    floor(w);
+    fillRect(w, 26, 47, 38, 49, AETHER);
+    const c = w.grid.creatures;
+    const k = spawnCreature(c, CAT, ADULT, 32, 49, true);
+    step(w);
+    expect([c.species[k], c.state[k]]).toEqual([CAT, S_FLY]);
   });
 
   it('a wiener dog touching Aether turns into a unicorn (a puppy into a foal), with no wings', () => {

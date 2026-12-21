@@ -60,7 +60,8 @@ export interface Material {
   readonly coldTo: number;
   /**
    * At or above this it catches fire if it touches air, burning for burnLife ticks;
-   * shut away from the air it turns into buriedTo instead (if it has one).
+   * shut away from the air it turns into buriedTo instead (if it has one). A grown plant's
+   * part burns in place for about burnLife ticks, roots even without air (plantFire.ts).
    */
   readonly igniteAt: number;
   readonly burnLife: number;
@@ -135,7 +136,7 @@ export const WOOD = 37;
 export const LEAVES = 38;
 export const BERRIES = 39;
 export const SPARK = 40;
-// Seeds (M6): poured like sand, they sprout on the right soil (see plants.ts).
+// Seeds (M6): poured like sand, they sprout on the right soil, or vanish after 20 s (see plants.ts).
 export const FLOWER_SEED = 41;
 export const BERRY_SEED = 42;
 export const ACORN = 43;
@@ -169,6 +170,9 @@ export const DOG_EGG = 66;
 
 /** Dropped one stick per tap; its fuse burns 3 s, then it blasts a crater (see dynamite.ts). */
 export const DYNAMITE = 67;
+
+/** An egg like the ones above (never a grid cell), added after dynamite. */
+export const CAT_EGG = 68;
 
 /** "Never": a threshold no temperature reaches. */
 const NEVER_HOT = 32000;
@@ -704,6 +708,9 @@ const ENTRIES: Entry[] = [
     friction: 0.2,
     drift: 0.3,
     palette: ['#3f7a4a', '#2f6038', '#5a9a62', '#7ab884'],
+    conduct: 0.15,
+    igniteAt: 200,
+    burnLife: 20,
   }),
   powder({
     id: MUSHROOM_SPORE,
@@ -769,19 +776,22 @@ const ENTRIES: Entry[] = [
     burnLife: 25,
   }),
   part({
-    // Burns poorly and needs almost no water.
+    // Burns a little slower than leaves, and needs almost no water.
     id: CACTUS,
     name: 'cactus',
     palette: ['#4f9a4a', '#43863f', '#9ad08a', '#3a7a36'],
     conduct: 0.2,
     capacity: 2,
-    igniteAt: 500,
-    burnLife: 80,
+    igniteAt: 300,
+    burnLife: 45,
   }),
   part({
+    // Burns only out of the water, like its spores (see plantFire.ts).
     id: SEAWEED,
     name: 'seaweed',
     palette: ['#3f8a4a', '#2f7038', '#55a05e', '#26602e'],
+    igniteAt: 200,
+    burnLife: 15,
   }),
   part({
     id: MUSHROOM,
@@ -842,6 +852,7 @@ const ENTRIES: Entry[] = [
     explosive: true,
     steady: true,
   }),
+  egg(CAT_EGG, 'cat egg', ['#f0a04a', '#b85e22', '#ffe0b0']),
 ];
 
 export const MATERIALS: readonly Material[] = ENTRIES.map((e) => ({ ...BASE, ...e }));

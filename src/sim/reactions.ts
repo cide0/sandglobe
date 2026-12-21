@@ -2,6 +2,7 @@ import { placeCell } from './brush';
 import { lightSurface } from './burning';
 import { emptyCell, FLAG_CRACK, type Grid } from './grid';
 import { reportCreated, type SimEvents } from './events';
+import { burnsInPlace, lightPlant, tooWet } from './plantFire';
 import {
   ACID,
   AETHER,
@@ -107,10 +108,25 @@ function ignites(by: number, fuels: number[], chance: number): Reaction[] {
 
 const SEEDS = [GRASS_SEED, FLOWER_SEED, BERRY_SEED, ACORN, PINE_CONE, CACTUS_SEED, MUSHROOM_SPORE];
 const SOFT_PLANTS = [LEAVES, GRASS, DRY_GRASS, STEM, FLOWER, NEEDLES, MUSHROOM, MUSHROOM_CAP];
+/** Burn like soft plants, but only out of the water (plantFire.ts). */
+const SEA_PLANTS = [SEAWEED, SEAWEED_SPORE];
+/** Tough parts: they take a little longer to catch. */
+const TOUGH_PLANTS = [CACTUS, ROOT];
+/** Chance a flame lights a tough part, or the wood of a grown plant (poured wood: SLOW_FUELS). */
+const TOUGH_CATCH = 0.2;
 /** Pools that burn on their surface (burning.ts); flames and sparks light them in heat.ts. */
 const POOL_FUELS = [OIL];
-const QUICK_FUELS = [HONEY, BERRIES, SUGAR, SULFUR, DRY_LEAVES, ...SEEDS, ...SOFT_PLANTS];
-const SLOW_FUELS = [WOOD, COAL, ROOT];
+const QUICK_FUELS = [
+  HONEY,
+  BERRIES,
+  SUGAR,
+  SULFUR,
+  DRY_LEAVES,
+  ...SEEDS,
+  ...SOFT_PLANTS,
+  ...SEA_PLANTS,
+];
+const SLOW_FUELS = [WOOD, COAL];
 const ACID_EATS = [
   DIRT,
   STONE,
@@ -137,17 +153,16 @@ export const REACTIONS: readonly Reaction[] = [
   { a: LAVA, b: ICE, chance: 0.4, toA: OBSIDIAN, toB: WATER },
   // Lava melts snow into water, often straight to steam.
   { a: LAVA, b: SNOW, chance: 0.25, toA: LAVA, toB: WATER, altB: STEAM, altBChance: 0.5 },
-  ...ignites(LAVA, [...QUICK_FUELS, ...SLOW_FUELS], 0.3),
-  // Fire spreads: fast through seeds and leaves, slowly into wood and coal.
+  ...ignites(LAVA, [...QUICK_FUELS, ...TOUGH_PLANTS, ...SLOW_FUELS], 0.3),
+  // Fire spreads: fast through seeds and leaves, slowly into poured wood and coal. (A
+  // grown plant, once lit, burns down by itself: see transmute and plantFire.ts.)
   ...ignites(FIRE, QUICK_FUELS, 0.4),
   // Lava lights oil; only its open surface burns (transmute, burning.ts). A flame or a
   // spark touching oil lights it at once (heat.ts).
   ...ignites(LAVA, POOL_FUELS, 0.6),
   ...ignites(FIRE, SLOW_FUELS, 0.03),
-  // A cactus burns poorly.
-  ...ignites(FIRE, [CACTUS], 0.005),
-  ...ignites(LAVA, [CACTUS], 0.05),
-  ...ignites(SPARK, [...QUICK_FUELS, ...SLOW_FUELS], 0.5),
+  ...ignites(FIRE, TOUGH_PLANTS, TOUGH_CATCH),
+  ...ignites(SPARK, [...QUICK_FUELS, ...TOUGH_PLANTS, ...SLOW_FUELS], 0.5),
   // Anything burning sets gunpowder off (transmute turns "catches fire" into a blast).
   ...ignites(FIRE, [GUNPOWDER, DYNAMITE], 0.9),
   ...ignites(SPARK, [GUNPOWDER, DYNAMITE], 0.9),
@@ -263,7 +278,12 @@ export function react(g: Grid, rng: Rng, events: SimEvents, tick: number): void 
       ) {
         continue;
       }
-      if (rng.float() >= CHANCE[k]) continue;
+      let chance = CHANCE[k];
+      if (t === WOOD || type[j] === WOOD) {
+        // A flame lights a tree's own wood sooner than poured wood (b is what is lit).
+        if (TO_B[k] === FIRE && chance < TOUGH_CATCH && burnsInPlace(g, b)) chance = TOUGH_CATCH;
+      }
+      if (rng.float() >= chance) continue;
       const toA = ALT_A_CHANCE[k] > 0 && rng.chance(ALT_A_CHANCE[k]) ? ALT_A[k] : TO_A[k];
       const toB = ALT_B_CHANCE[k] > 0 && rng.chance(ALT_B_CHANCE[k]) ? ALT_B[k] : TO_B[k];
       transmute(g, rng, events, a, toA);
@@ -280,7 +300,8 @@ function touches(type: Uint8Array, i: number, size: number, m: number): boolean 
  * Turns cell i into material m (or empties it), reporting m if the cell was something
  * else. The new cell is at least as hot as the old one was (stone from lava glows),
  * and a fire burns as long as what caught fire would. A pool (oil) set alight keeps
- * its material and burns on its surface instead (burning.ts).
+ * its material and burns on its surface instead (burning.ts), and a grown plant burns in
+ * place (plantFire.ts); seaweed and its spores do not catch in the water.
  */
 function transmute(g: Grid, rng: Rng, events: SimEvents, i: number, m: number): void {
   const old = g.type[i];
@@ -290,6 +311,11 @@ function transmute(g: Grid, rng: Rng, events: SimEvents, i: number, m: number): 
     lightSurface(g, i);
     return;
   }
+  if (m === FIRE && burnsInPlace(g, i)) {
+    lightPlant(g, i);
+    return;
+  }
+  if (m === FIRE && old === SEAWEED_SPORE && tooWet(g, i)) return;
   if (m === FIRE && EXPLOSIVE[old] === 1) {
     // Heated past lighting, it explodes in this tick's heat pass.
     g.temp[i] = DETONATE;

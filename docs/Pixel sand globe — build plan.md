@@ -87,7 +87,7 @@ The empty repo gets a working skeleton first: tooling, docs for humans and agent
 │  ├─ audio/               # Web Audio engine + 8-bit style effects
 │  ├─ export/              # gif.ts (recorder) + gifWorker.ts (encoder)
 │  ├─ input/
-│  │  ├─ pointer.ts        # pour, erase, drag-to-shake
+│  │  ├─ pointer.ts        # pour, erase, drag animals, drag-to-shake
 │  │  └─ deviceMotion.ts   # tilt and shake on phones
 │  ├─ ui/                  # toolbar, palette, scene picker, discovery book, styles
 │  └─ util/                # rng.ts (xorshift), math.ts
@@ -243,7 +243,7 @@ Sandglobe has about 40 materials, plus 8 seed types and 7 eggs (see Plants and s
 | Material | Signature behaviour |
 | --- | --- |
 | Grass | One pixel thick on dirt; burns fast; grows on dirt or mud, no water needed |
-| Wood | Trunks and planks; burns slowly to ash; buried and heated, it becomes coal |
+| Wood | Trunks and planks; burns slowly to ash (a grown tree burns down whole once lit); buried and heated, it becomes coal |
 | Leaves | Burn fast; buried in mud and heated, they become oil |
 | Berries, acorns, pine cones | Loose fruit that drops when the globe is shaken; animals eat them |
 
@@ -302,6 +302,7 @@ The player starts with 6 things in the palette: **sand, water, dirt, snow, lava 
 | 4 | Squirrel egg | An oak tree grows to full size |
 | 4 | Fish roe | Seaweed grows |
 | 3 | Dog egg | An animal digs its way up out of deep dirt |
+| 5 | Cat egg | A fish lies out of the water for a few seconds |
 | 5 | Gunpowder | Coal, sulfur and salt touch each other |
 | 5 | Glitter | A loose glass chunk shatters against the glass during a hard shake |
 | 5 | **Aether** (magic fluid) | Glitter dissolves in nectar warmed by lava |
@@ -361,8 +362,9 @@ Reactions come from two simple systems working together: a **pairwise reaction t
 | Gravel / stone | Berries | High | Berries → berry juice |
 | Coal + sulfur + salt | Each other | Medium | All three → gunpowder |
 | Fire | Oil / honey / seeds | High | Neighbour ignites |
-| Fire | Leaves / grass | High | Burns away fast, leaving ash |
-| Fire | Wood / coal | Low | Burns for a long time, very hot; then ash |
+| Fire | Leaves / grass / other plant parts | High | Burns away fast, leaving ash; the fire runs along the whole plant, down into its roots |
+| Fire | Poured wood / coal | Low | Burns for a long time, very hot; then ash |
+| Fire | Seaweed and its spores | High out of the water, never in it | Burns away like other soft plants |
 | Fire / spark | Gunpowder | Very high | Explosion: a ring of sparks and an outward push |
 | Fire | Water / snow | High | Fire → steam or smoke (put out) |
 | Acid | Dirt / stone / brick / plants | Medium | Dissolves them; the acid is used up |
@@ -419,27 +421,30 @@ Material appears where you touch inside the ball, sprayed in a soft circular bru
 
 ## Plants and seeds
 
-Seeds are tiny powders you pour like sand. When one lands on the right soil with enough water nearby, it sprouts and grows into a plant, pixel by pixel, over 10 to 60 seconds. Grown plants are anchored: shaking the globe never breaks them, but it does shake their fruit loose.
+Seeds are tiny powders you pour like sand. When one lands on the right soil (some also need water nearby), it sprouts and grows into a plant, pixel by pixel, over 10 to 60 seconds. Grown plants are anchored: shaking the globe never breaks them, but it does shake their fruit loose.
 
 | Seed | Grows in | Becomes | Produces |
 | --- | --- | --- | --- |
 | Grass seeds | Dirt or mud | A carpet of grass, 1 to 3 pixels tall | Spreads over dirt and mud |
 | Flower seeds | Dirt or mud | Small flowers in 8 colours and 5 shapes (daisy, tulip, big bloom, spike, bell) | Nectar drops, new flower seeds flung a few cells away |
-| Berry seeds | Dirt mixed with ash | A round berry bush | Red berries that fall when ripe or shaken |
-| Acorns | Clay or damp dirt | An oak tree with a wide crown, about 40 pixels tall | Acorns that fall when shaken |
+| Berry seeds | Dirt or mud | A round berry bush | Red berries that fall when ripe or shaken |
+| Acorns | Dirt, mud or clay, also between grass and flowers, at least 14 cells from the next trunk | A big oak, 70 to 95 pixels tall, with a thick trunk, branches and a wide crown (smaller where there is little room) | Acorns that fall when shaken |
 | Pine cones | Snow or cold dirt | A narrow pine tree that survives freezing | Pine cones; snow settles on its branches |
-| Cactus seeds | Hot, dry sand | A cactus with a pink flower | Survives heat and drought; burns poorly |
+| Cactus seeds | Hot, dry sand | A cactus with a pink flower | Survives heat and drought; burns a little slower than leaves |
 | Seaweed spores | Under salt water, on sand | Waving strands of seaweed | Casts spores that start new clumps nearby; fish roe; ducks eat it |
 | Mushroom spores | Mud with at least 5 cells above it | A cluster of glowing mushrooms | Slowly spreads in the dark; animals avoid them |
 
 **How growth works**
 
 - A sprouted seed becomes a **growth tip**: a special cell that every few ticks adds a stem, branch, leaf or fruit pixel next to itself, then moves. Each species is a small rule set (grow up, branch with this chance, crown shape, where fruit appears), so new plants are cheap to add.
+- Loose seeds never block growth: a plant pushes them aside, or grows over them where there is no room, and the bottom seeds of a heap sprout under the others. Grass seeds lying on grass grow into it.
+- A loose seed (acorns, pine cones and spores too) that has not sprouted 20 seconds after it was poured or fell vanishes, wherever it lies and however it is moved, so the ones that find no soil, or fall too close to a trunk, do not pile up. Fruit on a plant starts its 20 seconds when it falls; berries stay.
 - “Up” is decided once, when the seed sprouts (away from gravity at that moment), so a plant planted in a tilted globe grows crooked, like a real one.
 - Only growth tips run plant logic; finished plants cost nothing per tick. Species and growth stage live in an extra per-cell array (`aux`).
-- Plants need water: soil moisture is tracked on the dirt around the roots. In a long drought, leaves turn brown and fall as dry leaves; with water again, the plant recovers.
-- Fire burns plants (leaves fast, wood slowly); frost kills everything except pine trees and seaweed; acid dissolves them; Aether makes them grow and bloom instantly.
-- Animals eat fruit and grass, and squirrels bury acorns that sprout into new oaks, so a globe can slowly turn into a forest on its own.
+- Plants need water: soil moisture is tracked on the dirt around the roots. Grass, flowers, berry bushes and oaks get by on plain dirt. In a long drought, leaves turn brown and fall as dry leaves; with water again, the plant recovers.
+- Fire, lava, sparks and heat light any part of any grown plant, and once lit it burns down whole: the fire runs along it by itself (leaves fast, wood slowly) and down into its roots, which leave ash in the soil. Water puts it out, and parts with water beside them do not catch; seaweed burns only out of the water. Frost kills everything except pine trees and seaweed; acid dissolves them; Aether makes them grow and bloom instantly.
+- Animals eat fruit and grass, and squirrels bury acorns that sprout into new oaks, so a globe can slowly turn into a forest on its own. Once six oaks stand, acorns sprout only in the open, not under a crown, so trees never take over the whole ball.
+- An oak’s wood grows in place of the grass, flowers and leaves in its way, so neighbours do not stunt it; stone and the glass do.
 
 ## Eggs and animals
 
@@ -452,18 +457,22 @@ Eggs are placed like a material (one tap drops one egg). After 20 to 40 seconds 
 | Frog | In shallow water (frog spawn) | Mud, pond edges | Hops in arcs; sits on leaves |
 | Turtle | In warm sand | Beach, shallow water | Walks slowly, swims; eats berries |
 | Penguin | In snow | Snow, ice | Waddles; slides on its belly across ice |
-| Squirrel | Anywhere dry | Trees, ground | Climbs trunks, collects acorns and buries them (new oaks sprout) |
+| Squirrel | Anywhere dry | Trees, ground | Climbs trunks or walks past them, as it likes, and lets go when it likes; collects acorns and buries them (new oaks sprout) |
 | Fish | Under water (fish roe) | Inside water | Swims in schools; flops back to water if shaken onto land |
 | Wiener dog | Anywhere | Dirt, sand, snow | Long and low; digs holes, flinging the grains back over its tail |
+| Cat | Anywhere | Dry ground | Crouches and pounces, naps a lot, turns back at the water's edge |
 
 **How animals work**
 
 - Animals are **sprites**, not grid cells: small 4 to 8 pixel animations drawn on top of the simulation, at most about 24 in one globe. They are kept in a separate list, so they never slow down the cell simulation.
-- Each animal has a position, velocity and a simple state machine: idle, walk, eat, sleep, swim, flee, tumble, dizzy.
+- Each animal has a position, velocity and a simple state machine: idle, walk, eat, sleep, swim, flee, tumble, dizzy, held.
 - They read the grid to move: they stand on any powder or solid, step up 1 to 2 pixel ledges, fall when there is nothing below, and float, swim or wade in liquids depending on species. Honey and mud slow them down; snow shows little footprints.
+- Plants are the background: animals are drawn in front of them and walk (or swim) past every part of a plant that grew or came with a scene, also the dead remains of one. Wood and leaves the player pours are solid. Roots and a trunk’s foot carry animals like the soil they lie in, but not where they are laid bare. Frogs and squirrels can sit on leaves of either kind.
+- An animal that sand, wood or leaves are poured over digs its way out: up, or, if it is filled up to the glass there, whichever way there is room.
 - They run away from danger. If one touches something that would hurt it (lava, fire, acid, an explosion, or deep cold for animals that are not cold-adapted), it plays a short death animation: it flashes, topples over, and a little pixel ghost floats up and fades. Then it is gone. Shaking alone never hurts an animal.
 - **Breeding:** hens lay an egg now and then by default. For every other species, two adults of the same kind that spend time near each other have a small, rare chance (roughly once every few minutes of them being together) to have a baby: a smaller version with its own sprite that grows into an adult over about 3 minutes. Breeding stops when the globe holds 24 animals, so it never gets crowded.
 - **Shaking:** an animal switches to *tumble*: it gets the same shake force as the materials, spins in 90° steps, bounces off the curved glass, and lands wherever it ends up. Then it shows 2 seconds of little dizzy stars and goes back to what it was doing.
+- **Dragging:** pressing on an animal (with any tool but the eraser) picks it up instead of pouring. It follows the pointer without weight, never through glass or anything solid, and drops when let go, keeping a little of the drag’s speed. Lava and the like still hurt it. Eggs are not picked up.
 - Aether makes an animal float gently and sparkle for a few seconds.
 - Eggs are small loose objects too: they roll and tumble when shaken but never break.
 
@@ -473,7 +482,7 @@ The player can start from an empty globe or one of five preset scenes. Scenes ar
 
 | Scene | What is in the ball | Fun things that happen |
 | --- | --- | --- |
-| Forest | Dirt ground with grass, 3 to 4 trees (wood trunks, leaf crowns), a small pond | Fire or lava starts a forest fire that jumps crown to crown and leaves ash and charred trunks; water stops it; snow settles on the crowns |
+| Forest | Dirt ground with grass, 3 to 4 trees (wood trunks, leaf crowns), a small pond | Fire or lava starts a forest fire that jumps crown to crown and leaves ash, the trees burning down whole; water stops it; snow settles on the crowns |
 | House | Grassy hill, brick house with a wood door and roof, glass windows, a chimney that puffs smoke | Snow piles on the roof; water floods the garden; sand buries the house; lava burns roof and door but the brick walls stand; heat melts the windows |
 | Beach | Sand dunes sloping into salt water, a palm tree, a few stone “shells” | Shaking makes waves wash up the sand; lava hitting the sea makes steam and stone; oil floats as a slick; lava on dry sand turns it to glass |
 | Volcano | Stone mountain on gravel with a lava chamber and vent, a few trees at its foot | Erupts on its own every 20 to 40 seconds; water on the vent makes a stone crust and a steam burst; trees at the foot catch fire |
@@ -481,9 +490,10 @@ The player can start from an empty globe or one of five preset scenes. Scenes ar
 
 **How scenes work**
 
-- Each scene is a 256 × 256 layout image drawn in a pixel editor (such as Aseprite or Piskel), where each colour stands for a material, plus a small TypeScript file with its name, thumbnail, ambient temperature and any scripted behaviour (the volcano’s eruptions, the chimney smoke).
+- Each scene is a 256 × 256 layout image drawn in a pixel editor (such as Aseprite or Piskel), where each colour stands for a material (wood in a tree has its own, so that animals walk past the tree but not through a wooden door), plus a small TypeScript file with its name, thumbnail, ambient temperature and any scripted behaviour (the volcano’s eruptions, the chimney smoke).
 - When loaded, every pixel gets the usual random shade so the scene looks textured, not flat. If the device runs a smaller grid, the layout is scaled down with nearest-neighbour.
 - Structures (trunks, leaves, walls, roof, snowman) are **anchored**: they do not fall or tumble when the ball is shaken, but they still burn, melt and dissolve. Shaking, however hard, never breaks them; only a material that would normally destroy them can. An anchored cell with fewer than 2 anchored neighbours becomes loose, so pieces cut off by fire or lava crumble and fall naturally.
+- A scene’s trees count as grown plants: animals walk past them, a squirrel climbs them, they burn down whole, and acorns keep their distance. They have no plant record, only a mark in `aux`, so they do not grow or bear fruit. (Globes saved before the mark existed get it when they are loaded.)
 - Loose material (sand, snow, water) in a scene behaves normally, so shaking the beach makes real waves. Scenes also come with a few animals: hens at the house, a squirrel in the forest, turtles on the beach and penguins in winter.
 - The scene picker is a sheet of 6 large thumbnails (Empty plus the 5 scenes), opened from a Scenes button and shown on first visit. Picking a scene replaces the ball’s contents, with a confirmation if you have already poured something in.
 
@@ -571,7 +581,7 @@ Design for a phone held in portrait first, then let the layout spread out on wid
 
 - `touch-action: none` on the canvas and `overscroll-behavior: none` on the page, so drawing never scrolls the page or triggers pull-to-refresh.
 - Pointer Events (`pointerdown/move/up`) for mouse, pen and touch in one code path; track pointers by id to detect two-finger shake.
-- One finger inside the ball pours; on the base or rim it shakes; two fingers anywhere shake. A small mode switch (Pour / Shake) is the fallback if the gesture split feels awkward in testing.
+- One finger inside the ball pours; on an animal it picks it up and drags it; on the base or rim it shakes; two fingers anywhere shake. A small mode switch (Pour / Shake) is the fallback if the gesture split feels awkward in testing.
 - Every button is at least 44 × 44 px with clear pressed states; no hover-only information.
 - The current material shows as a large swatch with its name, so it is obvious what you are about to pour.
 

@@ -3,9 +3,12 @@ import { buildScene } from '../src/scenes/build';
 import { BEACH, FOREST, HOUSE, SCENES, VOLCANO, WINTER } from '../src/scenes/index';
 import type { SceneDef } from '../src/scenes/scene';
 import { ERUPT_MIN, ERUPT_SPREAD, FIRST_ERUPTION, stepScene } from '../src/scenes/scripts';
+import { paintDisc } from '../src/sim/brush';
 import { emptyCell, FLAG_ANCHORED, ROOM_TEMP } from '../src/sim/grid';
-import { creatureCount } from '../src/creatures/store';
+import { ADULT, CHICK, SQUIRREL } from '../src/creatures/species';
+import { creatureCount, removeCreature, S_WALK, spawnCreature } from '../src/creatures/store';
 import {
+  ACORN,
   ASH,
   BRICK,
   EMPTY,
@@ -14,13 +17,17 @@ import {
   ICE,
   LAVA,
   LEAVES,
+  NEEDLES,
   SMOKE,
   SNOW,
   WATER,
   WOOD,
 } from '../src/sim/materials';
 import { MAX_SHAKE } from '../src/sim/ball';
+import { GROWN_MARK, isGrown } from '../src/sim/plants';
+import { PLANT_FREE } from '../src/sim/plantTable';
 import { decodeGlobe, encodeGlobe } from '../src/sim/snapshot';
+import { turnContents } from '../src/sim/turn';
 import { createWorld, setWorldGravity, step, type World } from '../src/sim/step';
 import { GRAVITY } from '../src/sim/motion';
 import { count, fillRect, run } from './helpers';
@@ -36,6 +43,14 @@ function anchored(w: World): number[] {
   const { flags } = w.grid;
   const out: number[] = [];
   for (let i = 0; i < flags.length; i++) if ((flags[i] & FLAG_ANCHORED) !== 0) out.push(i);
+  return out;
+}
+
+/** The cells of the scene's trees: marked as grown, with no plant record. */
+function treeCells(w: World): number[] {
+  const { aux } = w.grid;
+  const out: number[] = [];
+  for (let i = 0; i < aux.length; i++) if (aux[i] === GROWN_MARK) out.push(i);
   return out;
 }
 
@@ -126,6 +141,103 @@ describe('preset scenes', { timeout: 30_000 }, () => {
     expect(g.type[20 * 64 + 40]).toBe(EMPTY);
   });
 
+  it('trees count as grown, wood that was built does not', async () => {
+    // Wood that is no tree: the house's door and roof, the snowman's arms.
+    const built: Record<string, boolean> = { house: true, winter: true };
+    const trees: Record<string, boolean> = {
+      forest: true,
+      beach: true,
+      volcano: true,
+      winter: true,
+    };
+    for (const s of SCENES) {
+      const w = await scene(s);
+      const g = w.grid;
+      let grown = 0;
+      let solid = 0;
+      for (let i = 0; i < g.type.length; i++) {
+        const t = g.type[i];
+        if (t === LEAVES || t === NEEDLES) expect(g.aux[i], s.key).toBe(GROWN_MARK);
+        else if (t === WOOD) {
+          if (isGrown(g, i)) grown++;
+          else solid++;
+        } else expect(g.aux[i], s.key).toBe(0);
+      }
+      expect(grown > 40, s.key).toBe(trees[s.key] === true);
+      expect(solid > 0, s.key).toBe(built[s.key] === true);
+      if (s === WINTER) expect(solid).toBeLessThanOrEqual(18); // two stick arms
+    }
+  });
+
+  it('trees stay marked as time goes by, when shaken, turned, saved and loaded; not what replaces them', async () => {
+    for (const s of [FOREST, WINTER]) {
+      const w = await scene(s);
+      const g = w.grid;
+      const before = treeCells(w);
+      for (let t = 0; t < 60; t++) {
+        setWorldGravity(w, 0, GRAVITY, Math.cos(t) * MAX_SHAKE, Math.sin(t) * MAX_SHAKE);
+        step(w);
+      }
+      setWorldGravity(w, 0, GRAVITY);
+      expect(treeCells(w), s.key).toEqual(before);
+      const loaded = createWorld(256, 9);
+      expect(decodeGlobe(loaded.grid, encodeGlobe(g), loaded.rng)).toBe(true);
+      expect(treeCells(loaded), s.key).toEqual(before);
+      for (let t = 0; t < 20; t++) turnContents(g, w.rings, Math.PI / 40);
+      run(w, 4);
+      expect(treeCells(w).length, s.key).toBeGreaterThan(before.length * 0.98);
+      for (const i of treeCells(w)) expect([WOOD, LEAVES, NEEDLES]).toContain(g.type[i]);
+    }
+    // Rubbed out, and wood poured in its place: that is the player's, and blocks.
+    const w = await scene(FOREST);
+    paintDisc(w, 70, 150, 6, EMPTY, 1);
+    paintDisc(w, 70, 150, 6, WOOD, 1);
+    run(w, 4);
+    expect(w.grid.type[150 * 256 + 70]).toBe(WOOD);
+    expect(isGrown(w.grid, 150 * 256 + 70)).toBe(false);
+  });
+
+  it('animals walk past the trees of the forest', async () => {
+    const w = await scene(FOREST);
+    const c = w.grid.creatures;
+    removeCreature(c, c.species.indexOf(SQUIRREL));
+    const k = spawnCreature(c, CHICK, ADULT, 26, 170, true);
+    let furthest = 0;
+    let highest = 256;
+    for (let t = 0; t < 3000 && furthest < 120; t++) {
+      c.state[k] = S_WALK;
+      c.timer[k] = 100;
+      c.facing[k] = 1;
+      step(w);
+      furthest = Math.max(furthest, c.x[k]);
+      highest = Math.min(highest, c.y[k]);
+    }
+    expect(furthest).toBeGreaterThanOrEqual(120); // past the trunks at 40, 70 and 100
+    expect(highest).toBeGreaterThan(160); // on the ground
+  });
+
+  it('acorns need room beside the trees of a scene, as beside grown ones', async () => {
+    const w = await scene(FOREST);
+    const g = w.grid;
+    removeCreature(g.creatures, g.creatures.species.indexOf(SQUIRREL));
+    const oaks = (): number => g.plants.state.reduce((n, st) => n + (st === PLANT_FREE ? 0 : 1), 0);
+    const drop = (x: number): void => {
+      for (let y = 160; y < 200; y++)
+        if (g.type[(y + 1) * 256 + x] !== EMPTY) {
+          fillRect(w, x, y, x, y, ACORN);
+          return;
+        }
+    };
+    drop(64); // 5 cells from the trunk at 70
+    drop(110);
+    run(w, 400);
+    expect(count(g, ACORN)).toBe(2);
+    expect(oaks()).toBe(0);
+    drop(120); // in the open
+    run(w, 400);
+    expect(oaks()).toBe(1);
+  });
+
   it('lava starts a forest fire that jumps from crown to crown and leaves ash', async () => {
     const w = await scene(FOREST);
     const g = w.grid;
@@ -151,7 +263,9 @@ describe('preset scenes', { timeout: 30_000 }, () => {
     // left to chance; across seeds it always reached at least one.
     expect(Math.min(crowns(25, 52) / left, crowns(88, 116) / right)).toBeLessThan(0.7);
     expect(count(g, ASH)).toBeGreaterThan(0);
-    expect(count(g, WOOD)).toBeGreaterThan(0); // charred trunks are left
+    // The tree it began in burns down whole, down to the foot of its trunk in the soil.
+    const middle = treeCells(w).filter((i) => g.type[i] === WOOD && Math.abs((i % 256) - 70) < 5);
+    expect(middle.length).toBe(0);
   });
 
   it('snow piles on the house roof', async () => {

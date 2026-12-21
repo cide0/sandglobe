@@ -3,6 +3,7 @@ import { spawnCreature } from '../creatures/store';
 import { placeCell } from '../sim/brush';
 import { clearGrid, FLAG_ANCHORED, ROOM_TEMP } from '../sim/grid';
 import { EMPTY, START_TEMP } from '../sim/materials';
+import { GROWN_MARK } from '../sim/plants';
 import type { World } from '../sim/step';
 import { SCENE_VOLCANO } from './ids';
 import { legendEntry } from './legend';
@@ -16,7 +17,7 @@ const SCENE_COOLDOWN = 1800;
  * Replaces the ball's contents with a scene: every live cell takes the material its
  * pixel in the layout stands for (a grid of another size samples the layout
  * nearest-neighbour), with a fresh random shade so it looks textured; structure is
- * anchored; animals stand where they are marked; and the script's points (the
+ * anchored; trees are marked as grown, so animals walk past them and they burn whole; animals stand where they are marked; and the script's points (the
  * volcano's vent and chamber, the chimney) are noted in grid.scene. Cells start at
  * the scene's temperature, except materials with their own (lava hot, snow cold).
  * Nothing in a fresh scene counts as made by the sim, so it unlocks nothing.
@@ -28,7 +29,7 @@ export function buildScene(w: World, scene: SceneDef, layout: LayoutImage): void
   const sc = g.scene;
   sc.id = scene.id;
   sc.ambient = scene.ambient;
-  const { type, temp, flags, mask, size } = g;
+  const { type, temp, flags, aux, mask, size } = g;
   const p = sc.params;
   let cx0 = size;
   let cy0 = size;
@@ -47,6 +48,7 @@ export function buildScene(w: World, scene: SceneDef, layout: LayoutImage): void
       if (e.material !== EMPTY) {
         placeCell(g, i, e.material, rng.next());
         if (e.anchored) flags[i] |= FLAG_ANCHORED;
+        if (e.grown) aux[i] = GROWN_MARK;
       }
       if (START_TEMP[type[i]] === ROOM_TEMP) temp[i] = scene.ambient;
       if (e.species !== 0) animals.push(e.species, x, y);

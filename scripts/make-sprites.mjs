@@ -3,13 +3,14 @@
 // fish's body form) and effects.png (ghost, sleep "z", dizzy star, angel wing
 // raised, level and lowered). Run with `npm run sprites`. No dependencies beyond Node itself.
 //
-// Every frame is 8 art pixels high and 8 wide (12 for the long wiener dog: a
-// species can set `width`), facing right; the game mirrors it to face left.
+// Every frame is 8 art pixels high and 8 wide (12 for the wiener dog, the
+// unicorn and the cat: a species can set `width`), facing right; the game mirrors it to face left.
 // A species sheet is 5 frames wide and 3 rows high (40 x 24 px, or 60 x 24):
 //   row 0, the adult:  idle, walk 1, walk 2, act, sleep
 //   row 1, the baby:   idle, walk 1, walk 2, act, sleep
-//   row 2, the egg:    whole, cracked
-// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop, dig, rear up.
+//   row 2, the egg:    whole, cracked (then any `extra` frames: the cat's crouches)
+// "act" is the species' own move: peck, dive, hop, eat, belly slide, climb, flop, dig, rear up,
+// pounce.
 // The animal stands on the bottom row, its body centred on the middle column (see
 // src/creatures/species.ts for each body's size, which the art matches).
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -51,6 +52,9 @@ const COLORS = {
   a: '#e8e0f4', // unicorn shadow (lilac white)
   z: '#fff4a0', // unicorn horn
   Z: '#e0b040', // unicorn horn, darker
+  t: '#f0a04a', // cat ginger
+  T: '#b85e22', // cat stripes, and its shut eyes
+  P: '#e8707a', // cat nose
   L: '#a8c8f0', // angel wing feather edges
   // Egg colours, set per species below.
   E: '#f2e8d4',
@@ -1111,6 +1115,166 @@ const SPECIES = {
       ],
     ],
   },
+  cat: {
+    // Ginger with dark stripes, like the cat.
+    egg: { E: '#f0a04a', H: '#ffe0b0', D: '#b85e22' },
+    eggArt: [
+      [
+        '........',
+        '........',
+        '...EE...',
+        '..DHED..',
+        '..EEEE..',
+        '..DDED..',
+        '..EEEE..',
+        '...DE...',
+      ],
+      [
+        '........',
+        '........',
+        '...EE...',
+        '..DHED..',
+        '..kEkE..',
+        '..DkDk..',
+        '..EEEE..',
+        '...DE...',
+      ],
+    ],
+    // 12 wide: a ginger tabby, its face turned to the player so both pointed ears, both
+    // eyes, the pink nose and the white whisker pads show; striped back, white bib and
+    // paws, and the tail held high with a crook at its tip.
+    width: 12,
+    adult: [
+      [
+        '.tt...t...t.',
+        '.t....tt.tt.',
+        '.T....tTtTt.',
+        '.t....tetet.',
+        '.ttTtTwwPww.',
+        '..tTtTtwwwt.',
+        '..ttttttww..',
+        '..w.w..w.w..',
+      ],
+      [
+        'tt....t...t.',
+        't.....tt.tt.',
+        'T.....tTtTt.',
+        '.t....tetet.',
+        '.ttTtTwwPww.',
+        '..tTtTtwwwt.',
+        '..ttttttww..',
+        '.w..w.w...w.',
+      ],
+      [
+        '..tt..t...t.',
+        '.t....tt.tt.',
+        '.T....tTtTt.',
+        '.t....tetet.',
+        '.ttTtTwwPww.',
+        '..tTtTtwwwt.',
+        '..ttttttww..',
+        '...ww...ww..',
+      ],
+      // Pouncing: stretched out in the air, tail streaming behind, front paws reaching.
+      [
+        '............',
+        '.......t...t',
+        '.......tTtTt',
+        '.......tetet',
+        'tTttTtTwwPww',
+        '..tTtTttwwwt',
+        '.tttttttt.ww',
+        'ww.......ww.',
+      ],
+      // Asleep, curled up with its tail round its paws, eyes shut.
+      [
+        '............',
+        '............',
+        '............',
+        '......t...t.',
+        '..tTtTttttt.',
+        '.tTtTttTtTt.',
+        '.ttttttwPwt.',
+        '.TtttTTwwww.',
+      ],
+    ],
+    // A kitten (7 x 6): nearly all head.
+    baby: [
+      [
+        '............',
+        '............',
+        '...t.t...t..',
+        '...t.tTtTt..',
+        '...t.tetet..',
+        '...tTwwPww..',
+        '...tTtwww...',
+        '...w.w.w.w..',
+      ],
+      [
+        '............',
+        '............',
+        '..t..t...t..',
+        '..tt.tTtTt..',
+        '...t.tetet..',
+        '...tTwwPww..',
+        '...tTtwww...',
+        '..w..ww..w..',
+      ],
+      [
+        '............',
+        '............',
+        '...t.t...t..',
+        '...t.tTtTt..',
+        '...t.tetet..',
+        '...tTwwPww..',
+        '...tTtwww...',
+        '....ww.ww...',
+      ],
+      [
+        '............',
+        '............',
+        '......t...t.',
+        '......tTtTt.',
+        '......tetet.',
+        '.TttTtwwPww.',
+        '...tTttwww..',
+        '..ww....ww..',
+      ],
+      [
+        '............',
+        '............',
+        '............',
+        '............',
+        '.....t...t..',
+        '...tTttttt..',
+        '..tTttTtTt..',
+        '..TttTwPwt..',
+      ],
+    ],
+    // Crouching before it pounces, rump up and paws out: the adult, then the kitten.
+    extra: [
+      [
+        '.tt.........',
+        '.t..........',
+        '.T....t...t.',
+        '.tt...tt.tt.',
+        '..tTtTtTtTt.',
+        '..tTtTtetet.',
+        '..ttttwwPww.',
+        '..wwt.wwwww.',
+      ],
+      [
+        '............',
+        '............',
+        '...t........',
+        '...T.t...t..',
+        '...t.tTtTt..',
+        '...tTtetet..',
+        '...tTwwPww..',
+        '...wtwwwww..',
+      ],
+    ],
+  },
 };
 
 /*
@@ -1332,7 +1496,8 @@ mkdirSync(out, { recursive: true });
 for (const [name, s] of Object.entries(SPECIES)) {
   const colors = { ...COLORS, ...s.egg };
   const fw = s.width ?? F;
-  const rows = [s.adult, s.baby, s.eggArt ?? EGG].map((r) => r.map((art) => pad(art, fw)));
+  const eggs = [...(s.eggArt ?? EGG), ...(s.extra ?? [])];
+  const rows = [s.adult, s.baby, eggs].map((r) => r.map((art) => pad(art, fw)));
   writeFileSync(new URL(`${name}.png`, out), sheet(rows, COLS, colors, name, fw));
 }
 // Every fish form, the plain fish first, one row each.

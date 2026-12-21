@@ -39,7 +39,7 @@ const tools = createToolState();
 const ball = new Ball();
 /** Randomness for the Space-key shake; the sim keeps its own seeded generator. */
 const uiRng = new Rng((Math.random() * 2 ** 32) >>> 0);
-const pointer = new PointerInput(canvas, renderer, tools, ball);
+const pointer = new PointerInput(canvas, renderer, tools, ball, world.grid.creatures);
 let clearTicksLeft = 0;
 const motion = MotionInput.available()
   ? new MotionInput(ball, (tilt) => (ball.tiltTarget = tilt))

@@ -19,7 +19,7 @@ export const MAX_ANIMALS = 24;
 /** What an animal is doing (eggs only use S_IDLE and S_TUMBLE). */
 export const S_IDLE = 0;
 export const S_WALK = 1;
-/** Its own move: peck, dive, hop, eat, belly slide, flop. */
+/** Its own move: peck, dive, hop, eat, belly slide, flop, dig, rear up, pounce. */
 export const S_ACT = 2;
 export const S_SLEEP = 3;
 export const S_SWIM = 4;
@@ -30,6 +30,8 @@ export const S_FLEE = 8;
 export const S_CLIMB = 9;
 /** On angel wings (after touching Aether): flies about in every direction. */
 export const S_FLY = 10;
+/** In the player's hand, being dragged about (see hold.ts). */
+export const S_HELD = 11;
 
 export interface Creatures {
   /** Species (species.ts), or 0 for a free slot. */
@@ -49,7 +51,10 @@ export interface Creatures {
   /** Quarter turns while tumbling (0–3), and the turn built up towards the next. */
   readonly spin: Uint8Array;
   readonly roll: Float32Array;
-  /** Ticks it has lain still (tumbling eggs and animals settle after a while). */
+  /**
+   * Ticks it has lain still (tumbling eggs and animals settle after a while); for a
+   * fish that is not tumbling, ticks since it was last in the water.
+   */
   readonly still: Uint16Array;
   /** Ticks until a hen lays or a pair may have another baby. */
   readonly cooldown: Uint16Array;
@@ -68,10 +73,18 @@ export interface Creatures {
   readonly ground: Uint8Array;
   /** Rows of its body under a liquid's surface this tick (0 on land). */
   readonly wet: Uint8Array;
-  /** Fish: the up or down speed it is steering towards. */
+  /**
+   * Fish: the up or down speed it is steering towards. A diving duck: the column it is
+   * making for. A squirrel: ticks until it may make up its mind about a trunk again.
+   */
   readonly aim: Float32Array;
   /** Which kind of its species it is (fish: form and colour, see species.ts); 0 is the plain one. */
   readonly variant: Uint8Array;
+  /**
+   * The animal the player is dragging (-1: none), where its feet should be to stay
+   * under the pointer, and how far that is from the pointer (cells). Never saved.
+   */
+  readonly hold: { slot: number; x: number; y: number; dx: number; dy: number };
 }
 
 export function createCreatures(): Creatures {
@@ -101,16 +114,19 @@ export function createCreatures(): Creatures {
     wet: new Uint8Array(n),
     aim: new Float32Array(n),
     variant: new Uint8Array(n),
+    hold: { slot: -1, x: 0, y: 0, dx: 0, dy: 0 },
   };
 }
 
 export function resetCreatures(c: Creatures): void {
   c.species.fill(0);
+  c.hold.slot = -1;
 }
 
-/** Frees slot k. */
+/** Frees slot k (and ends the player's hold on it). */
 export function removeCreature(c: Creatures, k: number): void {
   c.species[k] = 0;
+  if (c.hold.slot === k) c.hold.slot = -1;
 }
 
 /** How many slots are in use (eggs and animals). */
@@ -185,7 +201,7 @@ export function eraseCreatures(c: Creatures, x: number, y: number, r: number): n
     const dx = c.x[k] - x;
     const dy = bodyCentreY(c, k) - y;
     if (dx * dx + dy * dy <= (r + 2) * (r + 2)) {
-      c.species[k] = 0;
+      removeCreature(c, k);
       n++;
     }
   }
@@ -195,7 +211,8 @@ export function eraseCreatures(c: Creatures, x: number, y: number, r: number): n
 /**
  * Carries the eggs and animals round with a turning globe: each body's centre turns
  * by `angle` radians (clockwise on screen) about the ball's centre (cx, cy). Any
- * real turn knocks the animals off their feet.
+ * real turn knocks the animals off their feet (one the player holds goes back to the
+ * pointer on its next tick).
  */
 export function turnCreatures(c: Creatures, cx: number, cy: number, angle: number): void {
   if (angle === 0) return;
@@ -209,7 +226,7 @@ export function turnCreatures(c: Creatures, cx: number, cy: number, angle: numbe
     const dy = c.y[k] - lift + 0.5 - cy;
     c.x[k] = cx + dx * cos - dy * sin - 0.5;
     c.y[k] = cy + dx * sin + dy * cos + lift - 0.5;
-    if (Math.abs(angle) > 0.002 && c.state[k] !== S_DYING) {
+    if (Math.abs(angle) > 0.002 && c.state[k] !== S_DYING && c.state[k] !== S_HELD) {
       c.state[k] = S_TUMBLE;
       c.still[k] = 0;
     }

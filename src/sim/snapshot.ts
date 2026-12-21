@@ -1,16 +1,19 @@
 import { placeCell } from './brush';
 import { clearGrid, FLAG_ANCHORED, ROOM_TEMP, SCENE_PARAMS, type Grid } from './grid';
-import { EMPTY, FLOWER, MATERIAL_COUNT, START_TEMP } from './materials';
+import { EMPTY, FLOWER, LEAVES, MATERIAL_COUNT, NEEDLES, START_TEMP, WOOD } from './materials';
+import { GROWN_MARK, ID_MASK } from './plants';
 import { MAX_PLANTS, PLANT_FREE } from './plantTable';
 import type { Rng } from '../util/rng';
 import { ADULT, FISH, FISH_VARIANTS, SPECIES_COUNT } from '../creatures/species';
 import { MAX_CREATURES, S_DYING, spawnCreature } from '../creatures/store';
+import { SCENE_BEACH, SCENE_FOREST, SCENE_VOLCANO, SCENE_WINTER } from '../scenes/ids';
 
 /**
  * Snapshot format version (the first byte). 1: materials only; 2: plants too; 3: and
- * animals; 4: and the scene (its id, temperature, script state and anchored cells).
+ * animals; 4: and the scene (its id, temperature, script state and anchored cells); 5: the
+ * same, but the cells of trees without a plant record carry GROWN_MARK in their aux.
  */
-const FORMAT = 4;
+const FORMAT = 5;
 
 /** A loaded hen waits this long (30 s) before laying, and a loaded pair before a baby. */
 const LOADED_COOLDOWN = 1800;
@@ -21,7 +24,8 @@ const PLANT_BYTES = 9;
 /**
  * Packs what is in the ball into bytes: the material of every live cell, in index
  * order, as runs (material byte, run length as a varint); then each live cell's aux
- * (which plant a grown cell belongs to, its growth tip or hanging fruit) as runs of
+ * (which plant a grown cell belongs to, its growth tip or hanging fruit, or the mark of
+ * a tree without a plant record) as runs of
  * (varint value, varint length), nearly all one long run of 0; then the plants
  * themselves. Settled globes are long runs, so this is small, and it compresses
  * well. Shades, velocities, temperatures and timers are not kept: a loaded globe is
@@ -146,11 +150,48 @@ function pushVarint(out: number[], value: number): void {
 
 /**
  * Fills the ball from a snapshot made by encodeGlobe (or an older one: format 1
- * has no plants, format 2 no animals, format 3 no scene). Unknown materials (from a newer version) load as empty.
+ * has no plants, format 2 no animals, format 3 no scene; before 5, trees are marked as
+ * grown here). Unknown materials (from a newer version) load as empty.
  * Returns false, leaving the ball empty, if the snapshot is damaged or for another
  * grid size.
  */
 export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
+  if (!readGlobe(g, bytes, rng)) return false;
+  if (bytes[0] < 5) markTrees(g);
+  return true;
+}
+
+/**
+ * A globe from before GROWN_MARK does not say which leaves are a scene's tree and which the
+ * player poured. Animals passed through all of them then, so all leaves and needles that
+ * belong to no plant are marked as grown (else a crown would shut animals in), and in a
+ * scene that has trees so is the wood that hangs together with them: the trunks. Wood
+ * without leaves (a door, a roof, a snowman's arms) stays solid.
+ */
+function markTrees(g: Grid): void {
+  const { type, aux, size } = g;
+  const sc = g.scene.id;
+  const trunks =
+    sc === SCENE_FOREST || sc === SCENE_BEACH || sc === SCENE_VOLCANO || sc === SCENE_WINTER;
+  const marked: number[] = [];
+  for (let i = 0; i < type.length; i++) {
+    if ((type[i] !== LEAVES && type[i] !== NEEDLES) || (aux[i] & ID_MASK) !== 0) continue;
+    aux[i] = GROWN_MARK;
+    if (trunks) marked.push(i);
+  }
+  for (let i = marked.pop(); i !== undefined; i = marked.pop()) {
+    for (let dy = -size; dy <= size; dy += size) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const j = i + dy + dx;
+        if (type[j] !== WOOD || (aux[j] & (ID_MASK | GROWN_MARK)) !== 0) continue;
+        aux[j] = GROWN_MARK;
+        marked.push(j);
+      }
+    }
+  }
+}
+
+function readGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
   clearGrid(g);
   const format = bytes[0];
   if (
@@ -208,7 +249,7 @@ export function decodeGlobe(g: Grid, bytes: Uint8Array, rng: Rng): boolean {
     p.species[id] = bytes[r.p++];
     p.state[id] = bytes[r.p++];
     p.up[id] = bytes[r.p++] & 7;
-    p.colour[id] = bytes[r.p++] & 0x7f; // colour (low 3 bits) and form (bits 4–6)
+    p.colour[id] = bytes[r.p++] & 0x7f; // colour (low 3 bits) and form (bits 4–6), or an oak's height
     p.water[id] = bytes[r.p++] / 255;
     p.made[id] = bytes[r.p++];
     p.peak[id] = bytes[r.p] | (bytes[r.p + 1] << 8);

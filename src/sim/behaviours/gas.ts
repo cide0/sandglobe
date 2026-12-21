@@ -42,7 +42,7 @@ export function updateGas(
   if (--life[i] === 0) {
     const r = rng.float();
     const pa = DECAY_A_CHANCE[t];
-    // A flame off a burning pool (burning.ts) leaves a little smoke, never ash.
+    // A flame off a burning pool or plant (burning.ts) leaves a little smoke, never ash.
     const to =
       (g.flags[i] & FLAG_BURNING) !== 0
         ? r < pa * POOL_SMOKE

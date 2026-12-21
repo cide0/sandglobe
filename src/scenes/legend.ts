@@ -12,6 +12,8 @@ export interface LegendEntry {
   readonly rgb: number;
   readonly material: number;
   readonly anchored: boolean;
+  /** Part of a tree: animals walk past it, and it burns as a grown plant does (GROWN_MARK in sim/plants.ts). */
+  readonly grown: boolean;
   /** An adult animal of this species stands here (0 for none). */
   readonly species: number;
   readonly mark: Mark | null;
@@ -22,6 +24,7 @@ interface RawEntry {
   color: string;
   material: string;
   anchored?: boolean;
+  grown?: boolean;
   animal?: string;
   mark?: string;
 }
@@ -30,7 +33,9 @@ const BY_NAME = new Map(MATERIALS.map((m) => [m.name, m.id]));
 
 /**
  * The layout colours (src/scenes/legend.json, shared with scripts/make-scenes.mjs):
- * each is a material, maybe anchored, or an animal, or a point a script needs.
+ * each is a material, maybe anchored or part of a tree, or an animal, or a point a script
+ * needs. Wood is "trunk" in a tree and "wood" in anything built (doors, roofs), which
+ * stays solid to animals.
  */
 export const LEGEND: readonly LegendEntry[] = (LEGEND_JSON as RawEntry[]).map((e) => {
   const material = BY_NAME.get(e.material);
@@ -42,6 +47,7 @@ export const LEGEND: readonly LegendEntry[] = (LEGEND_JSON as RawEntry[]).map((e
     rgb: parseInt(e.color.slice(1), 16),
     material,
     anchored: e.anchored === true,
+    grown: e.grown === true,
     species,
     mark: (e.mark as Mark | undefined) ?? null,
   };

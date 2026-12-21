@@ -9,6 +9,7 @@ import {
   BERRIES,
   BERRY_SEED,
   CACTUS,
+  CAT_EGG,
   CHICKEN_EGG,
   CLAY,
   DIRT,
@@ -38,6 +39,7 @@ import {
   NEEDLES,
   PENGUIN_EGG,
   PINE_CONE,
+  ROOT,
   SALT_WATER,
   SAND,
   SEAWEED,
@@ -53,7 +55,7 @@ import {
   WOOD,
 } from '../sim/materials';
 import type { Gravity } from '../sim/motion';
-import { ID_MASK } from '../sim/plants';
+import { isGrown } from '../sim/plants';
 import type { Rng } from '../util/rng';
 import {
   ADULT,
@@ -61,6 +63,7 @@ import {
   BABY,
   bodyH,
   bodyW,
+  CAT,
   CHICK,
   COLD_PROOF,
   DOG,
@@ -87,12 +90,14 @@ import {
   creatureCount,
   MAX_ANIMALS,
   MAX_CREATURES,
+  removeCreature,
   S_ACT,
   S_CLIMB,
   S_DIZZY,
   S_DYING,
   S_FLEE,
   S_FLY,
+  S_HELD,
   S_IDLE,
   S_SLEEP,
   S_SWIM,
@@ -118,6 +123,12 @@ import {
  * Touching Aether, an animal grows angel wings and flies about every which way for
  * WING_TICKS; a wiener dog turns into a unicorn instead.
  *
+ * A cat pounces, naps a lot, and turns back at the water's edge. A squirrel reaching a
+ * trunk climbs it or walks on past, as it likes, and lets go again whenever it likes.
+ *
+ * An animal the player drags (hold.ts) hangs in the air and goes after the pointer a
+ * cell at a time, as far as it fits. What would kill it still does.
+ *
  * Eggs tumble like loose things, never break, and hatch HATCH_TICKS after they are
  * laid, whatever they lie in. Babies grow up after GROW_TICKS. Hens lay now and
  * then; two adults of any other kind that spend time together sometimes have a baby.
@@ -141,6 +152,10 @@ export const DIZZY_TICKS = 120;
 
 /** A shake push stronger than this (cells per tick²) knocks animals off their feet. */
 const TUMBLE_PUSH = 0.12;
+/** Farthest a held animal moves in a tick (cells): the ball's width in a few ticks. */
+const HOLD_STEPS = 64;
+/** How fast a held animal's speed (what it keeps when let go) takes up how it is dragged. */
+const HOLD_EASE = 0.4;
 /** Share of speed kept bouncing off something while tumbling. */
 const BOUNCE = 0.35;
 /** Speed kept per tick sliding along the ground while tumbling, and in a liquid. */
@@ -194,6 +209,36 @@ const DIVE_UP = 50;
 /** A wiener dog digs for this long (ticks), throwing a grain back every DIG_EVERY ticks. */
 const DIG_ACT = 72;
 const DIG_EVERY = 6;
+/** A cat's pounce (ticks): it crouches until POUNCE_LEAP are left, then leaps, and is done when it lands. */
+const POUNCE_TICKS = 120;
+const POUNCE_LEAP = 90;
+/** Its speed across (cells per tick) in a leap, and a kitten's. */
+const LEAP_SPEED = 0.9;
+const KITTEN_LEAP_SPEED = 0.6;
+/**
+ * A cat leaping onto a ledge clears it by this much (cells), so its long body gets
+ * right over; out of the water, by a cell more per row it is under (the water holds it back).
+ */
+const LEAP_CLEAR = 1.75;
+/** It keeps this far from water (cells): walking, and when it picks a spot to pounce. */
+const CAT_SHY = 2;
+const CAT_SHY_POUNCE = 20;
+/** How far down (rows) it looks for water ahead of it. */
+const CAT_LOOK_DOWN = 24;
+/** A fish out of the water this long (3 s) draws a cat (the cat egg recipe). */
+const STRANDED_TICKS = 180;
+/** A squirrel's chance to climb a trunk it gets to (else it walks on past)... */
+const CLIMB_CHANCE = 0.5;
+/** ...and, having walked on, to change its mind and climb after all, per tick it is still at it. */
+const CLIMB_WHIM = 1 / 160;
+/** It makes up its mind anew only once it has been away from any trunk for this many ticks. */
+const TRUNK_PASS = 40;
+/** Its climbing speed (cells per tick), and how long until it lets go: anywhere up the trunk, or over the top. */
+const CLIMB_SPEED = 0.3;
+const CLIMB_MIN = 30;
+const CLIMB_SPREAD = 370;
+/** How far to the side (cells) it reaches for a trunk that leans or gets thinner. */
+const CLIMB_REACH = 3;
 /** A slope steeper than this (cells down per cell across) tips an animal off. */
 const TIP_SLOPE = 1.5;
 /** How far either side a swimming duck spots seaweed below it (cells). */
@@ -204,22 +249,30 @@ const NEAR = 6;
 // ---- what cells mean to an animal ----
 
 /**
- * Can't be walked through: the glass and anything solid (1). Growing plants are
- * scenery the animals pass in front of, so a plant growing round one never traps it:
- * grass, flowers, leaves, stems, cactus, mushrooms, seaweed and the spores it drops
- * never block (0), and a
- * tree's trunk and hanging fruit only while they belong to a plant (2: blocks only
- * with no plant id in aux, so wood a player poured, or fruit that has fallen, is
- * still solid). Roots stay solid: they are part of the ground.
+ * Can't be walked through: the glass and anything solid (1). Plants are scenery the
+ * animals pass in front of (they are drawn over it), so a plant growing round one never
+ * traps it: parts that are only ever grown never block (0), and wood, leaves and fruit
+ * only when they are not part of a plant (2: blocks unless isGrown says so, for a plant
+ * that grew or came with a scene; wood and leaves the player poured, and fruit that has
+ * fallen, are solid). Roots and the foot of a trunk do carry an animal where they lie in
+ * the ground (IN_GROUND, see inGround), but not where they are laid bare.
  */
 const BLOCKS = new Uint8Array(MATERIAL_COUNT);
 const BLOCK_SOLID = 1;
 const BLOCK_UNLESS_GROWN = 2;
+/** Parts of land plants, and what hangs on them: scenery, unless solid() says otherwise. */
+const SCENERY = new Uint8Array(MATERIAL_COUNT);
+/** Plant parts that are as good as the ground they stand or lie in. */
+const IN_GROUND = new Uint8Array(MATERIAL_COUNT);
+IN_GROUND[WOOD] = 1;
+IN_GROUND[ROOT] = 1;
+/** The widest a tree's trunk gets, foot and all (cells). */
+const TRUNK_MAX = 12;
 /** Seaweed and its spores: in the water they count as that water (see waterAt). */
 const SEA_PLANT = new Uint8Array(MATERIAL_COUNT);
 SEA_PLANT[SEAWEED] = 1;
 SEA_PLANT[SEAWEED_SPORE] = 1;
-/** Leaves and needles: something perching animals stand on. */
+/** Leaves and needles: something perching animals stand on, also in a tree. */
 const PERCH = new Uint8Array(MATERIAL_COUNT);
 const LIQUID = new Uint8Array(MATERIAL_COUNT);
 /** Kills on touch, and is run from. */
@@ -241,16 +294,19 @@ for (const t of [
   DRY_GRASS,
   FLOWER,
   STEM,
-  LEAVES,
   NEEDLES,
   SEAWEED,
   SEAWEED_SPORE,
   CACTUS,
   MUSHROOM,
   MUSHROOM_CAP,
+  ROOT,
 ])
   BLOCKS[t] = 0;
-for (const t of [WOOD, BERRIES, ACORN, PINE_CONE]) BLOCKS[t] = BLOCK_UNLESS_GROWN;
+for (const t of [WOOD, LEAVES, BERRIES, ACORN, PINE_CONE]) BLOCKS[t] = BLOCK_UNLESS_GROWN;
+for (const t of [GRASS, DRY_GRASS, FLOWER, STEM, NEEDLES, CACTUS, MUSHROOM, MUSHROOM_CAP, ROOT])
+  SCENERY[t] = 1;
+for (const t of [WOOD, LEAVES, BERRIES, ACORN, PINE_CONE]) SCENERY[t] = 1;
 PERCH[LEAVES] = 1;
 PERCH[NEEDLES] = 1;
 for (const t of [LAVA, FIRE, ACID, MOLTEN_GLASS, SPARK]) DEADLY[t] = 1;
@@ -364,6 +420,7 @@ function animal(k: number, sp: number): void {
   if (c.age[k] < 0xffffffff) c.age[k]++;
   growUp(k, sp);
   if (!fits(c.x[k], c.y[k])) unstick(k);
+  else if ((TICK + k) % DIG_TICKS === 0 && shutIn(k)) digUp(k);
 
   const sub = wetRows(c.x[k], c.y[k]);
   c.wet[k] = sub;
@@ -383,6 +440,10 @@ function animal(k: number, sp: number): void {
       if (c.wings[k] === 0) takeWing(k);
       c.wings[k] = WING_TICKS;
     }
+  }
+  if (k === c.hold.slot) {
+    held(k);
+    return;
   }
   if (c.wings[k] > 0) {
     fly(k, sub);
@@ -453,6 +514,15 @@ function animal(k: number, sp: number): void {
       break;
     case S_WALK:
     case S_FLEE: {
+      if (sp === CAT && sub === 0 && c.state[k] === S_WALK && liquidAhead(k, CAT_SHY)) {
+        // Water: it turns back, or stays put with water both ways.
+        c.facing[k] = -c.facing[k] as -1 | 1;
+        if (liquidAhead(k, CAT_SHY)) {
+          c.vx[k] = 0;
+          rest(k);
+          break;
+        }
+      }
       const flee = c.state[k] === S_FLEE;
       c.vx[k] = c.facing[k] * speed * (flee ? 1.8 : 1);
       if (sp === SQUIRREL) forage(k);
@@ -497,22 +567,16 @@ function animal(k: number, sp: number): void {
   c.vy[k] += ay;
   if (c.ground[k] === 0 && c.state[k] !== S_CLIMB) c.vx[k] += GX;
   integrate(k, walking, false);
-  if (c.state[k] !== S_CLIMB) tipOff(k);
+  // (A cat in mid-leap is not tipped off the ledge it is leaping onto.)
+  const leaping = sp === CAT && c.state[k] === S_ACT && c.timer[k] <= POUNCE_LEAP;
+  if (c.state[k] !== S_CLIMB && !leaping) tipOff(k);
   c.ground[k] = standing(c.x[k], c.y[k]) ? 1 : 0;
   // Climbing into a branch overhead: it gives up and lets go.
   if (c.state[k] === S_CLIMB && hitTop) c.timer[k] = 1;
 
-  // A squirrel reaching a trunk (which it would otherwise walk past) climbs it.
-  if (
-    sp === SQUIRREL &&
-    walking &&
-    c.ground[k] === 1 &&
-    (c.state[k] === S_WALK || c.state[k] === S_FLEE) &&
-    woodAhead(k) &&
-    !woodInside(k)
-  ) {
+  if (sp === SQUIRREL && startsClimb(k)) {
     c.state[k] = S_CLIMB;
-    c.timer[k] = 120 + RNG.int(300);
+    c.timer[k] = CLIMB_MIN + RNG.int(CLIMB_SPREAD);
     return;
   }
   if (hitSide && walking) {
@@ -520,8 +584,9 @@ function animal(k: number, sp: number): void {
     // the water onto a high bank), else turn round.
     const h = c.ground[k] === 1 || sub > 0 ? hopHeight(k, sp, sub) : 0;
     if (h > 0) {
-      c.vy[k] = -Math.sqrt(2 * GY * (h + 0.75));
+      c.vy[k] = -Math.sqrt(2 * GY * (h + (sp === CAT ? LEAP_CLEAR + sub : 0.75)));
       c.ground[k] = 0;
+      if (sp === CAT) startAct(k, POUNCE_LEAP);
     } else c.facing[k] = -c.facing[k] as -1 | 1;
   }
 }
@@ -531,6 +596,10 @@ function next(k: number, sp: number, swimming: boolean): void {
   const c = C;
   const r = RNG.float();
   if (r < 0.15) c.facing[k] = -c.facing[k] as -1 | 1;
+  if (sp === CAT) {
+    nextCat(k, r);
+    return;
+  }
   if (sp === FROG && !swimming && c.ground[k] === 1) {
     if (r < 0.65) {
       // Hop in an arc.
@@ -575,6 +644,24 @@ function next(k: number, sp: number, swimming: boolean): void {
     return;
   }
   c.state[k] = S_IDLE;
+  c.timer[k] = 30 + RNG.int(90);
+}
+
+/** Idle, for a cat: a walk, a pounce, or (more often than any other animal) a nap. */
+function nextCat(k: number, r: number): void {
+  const c = C;
+  if (c.ground[k] === 1 && r < 0.9) {
+    if (r >= 0.65) {
+      c.state[k] = S_SLEEP;
+      c.timer[k] = 400 + RNG.int(500);
+    } else if (r >= 0.4 && !liquidAhead(k, CAT_SHY_POUNCE)) {
+      startAct(k, POUNCE_TICKS);
+    } else {
+      c.state[k] = S_WALK;
+      c.timer[k] = 60 + RNG.int(180);
+    }
+    return;
+  }
   c.timer[k] = 30 + RNG.int(90);
 }
 
@@ -649,6 +736,18 @@ function act(k: number, sp: number, sub: number): boolean {
       c.vx[k] = 0;
       if (t % DIG_EVERY === 0 && !dig(k)) c.timer[k] = 0; // nothing soft left: stop
       break;
+    case CAT:
+      if (t >= POUNCE_LEAP) {
+        c.vx[k] = 0;
+        if (t > POUNCE_LEAP) return false; // crouching
+        c.vy[k] = c.stage[k] === BABY ? -1.1 : -1.3;
+        c.ground[k] = 0;
+      }
+      if (t === 0 || (c.vy[k] >= 0 && (sub > 0 || landed(k)))) {
+        c.vx[k] = 0;
+        rest(k);
+      } else c.vx[k] = c.facing[k] * (c.stage[k] === BABY ? KITTEN_LEAP_SPEED : LEAP_SPEED);
+      return false;
     case UNICORN:
       // Rearing up on its hind legs, in a shower of sparkles (see sprites.ts).
       c.vx[k] = 0;
@@ -656,6 +755,16 @@ function act(k: number, sp: number, sub: number): boolean {
   }
   if (t === 0) rest(k);
   return true;
+}
+
+/**
+ * A leaping cat is down again: standing, with the ground under its middle. Holding on
+ * by its front paws only, it scrambles on forwards until it is, or something stops it.
+ */
+function landed(k: number): boolean {
+  if (C.ground[k] === 0) return false;
+  const below = cellBelow(k);
+  return below < 0 || holds(below) || C.vx[k] === 0;
 }
 
 /** A chick pecks up a seed or a blade of grass at its feet. */
@@ -747,29 +856,50 @@ function dig(k: number): boolean {
   return false;
 }
 
-/** A squirrel climbing a trunk: up while there is wood beside it, then over the top or back down. */
+/**
+ * Does a squirrel on its feet start to climb now? On reaching a trunk it makes up its mind
+ * once: up, or on past it. Its `aim` then keeps it from asking itself again at every step
+ * (it runs out TRUNK_PASS ticks after it has left the trunk), but while it is still in
+ * front of the trunk, walking or sitting, it may take it into its head to climb after all.
+ */
+function startsClimb(k: number): boolean {
+  const c = C;
+  if (!woodAhead(k) && !woodInside(k)) {
+    if (c.aim[k] > 0) c.aim[k]--;
+    return false;
+  }
+  const s = c.state[k];
+  if (c.ground[k] === 0 || (s !== S_WALK && s !== S_FLEE && s !== S_IDLE)) return false;
+  const decided = c.aim[k] > 0;
+  c.aim[k] = TRUNK_PASS;
+  return RNG.chance(decided ? CLIMB_WHIM : CLIMB_CHANCE);
+}
+
+/**
+ * A squirrel climbing a trunk, beside it or in front of it: up while there is wood to hold
+ * on to, then over the top; or, when it has had enough, it lets go and drops.
+ */
 function climb(k: number): void {
   const c = C;
-  if (c.timer[k] > 0) c.timer[k]--;
   if (c.carry[k] === 0) forage(k);
-  if (c.timer[k] === 0) {
-    // Lets go and drops.
-    c.facing[k] = -c.facing[k] as -1 | 1;
+  const side = woodAhead(k) || woodInside(k) ? 0 : woodNear(k);
+  if (c.timer[k] === 0 || side === NO_WOOD) {
+    if (c.timer[k] === 0) {
+      // Lets go, to go on to either side.
+      if (RNG.chance(0.5)) c.facing[k] = -c.facing[k] as -1 | 1;
+      c.vy[k] = 0;
+    } else {
+      // Over the top.
+      c.vx[k] = c.facing[k] * 0.5;
+      c.vy[k] = -0.6;
+    }
     c.state[k] = S_WALK;
     c.timer[k] = 60;
-    c.vy[k] = 0;
+    c.aim[k] = TRUNK_PASS;
     return;
   }
-  if (!woodAhead(k)) {
-    // Over the top.
-    c.vx[k] = c.facing[k] * 0.5;
-    c.vy[k] = -0.6;
-    c.state[k] = S_WALK;
-    c.timer[k] = 60;
-    return;
-  }
-  c.vx[k] = 0;
-  c.vy[k] = -0.3;
+  c.vx[k] = side * CLIMB_SPEED;
+  c.vy[k] = -CLIMB_SPEED;
 }
 
 /** A fish: swims about inside liquid, in loose schools, and flops back towards it on land. */
@@ -778,6 +908,7 @@ function fish(k: number, sub: number): void {
   if (c.timer[k] > 0) c.timer[k]--;
   const speed = SPEED[c.species[k]] * (c.stage[k] === BABY ? 0.75 : 1);
   if (sub > 0) {
+    c.still[k] = 0;
     c.state[k] = S_SWIM;
     if (c.timer[k] === 0) {
       c.timer[k] = 40 + RNG.int(120);
@@ -809,8 +940,10 @@ function fish(k: number, sub: number): void {
     if (hitSide) c.facing[k] = -c.facing[k] as -1 | 1;
     return;
   }
-  // On land: flop towards water.
+  // On land: flop towards water. Out of it for a few seconds, it draws a cat.
   c.state[k] = S_ACT;
+  if (c.still[k] < STRANDED_TICKS) c.still[k]++;
+  else reportCreated(EV, CAT_EGG, centreCell(k));
   if (c.ground[k] === 1) {
     c.vx[k] = 0;
     if (c.timer[k] === 0) {
@@ -903,6 +1036,50 @@ function becomeUnicorn(k: number): void {
   startAct(k, 60);
 }
 
+/**
+ * In the player's hand: no weight and no will of its own. It goes after the pointer a
+ * cell at a time, each step to the free place next to it that is nearest the pointer,
+ * so it slides along the glass and slopes, stops at walls, and never passes through
+ * anything (nor, on a fast drag, over something deadly unharmed).
+ */
+function held(k: number): void {
+  const c = C;
+  const fromX = Math.round(c.x[k]);
+  const fromY = Math.round(c.y[k]);
+  const tx = Math.round(c.hold.x);
+  const ty = Math.round(c.hold.y);
+  let x = fromX;
+  let y = fromY;
+  for (let s = 0; s < HOLD_STEPS && (x !== tx || y !== ty); s++) {
+    let best = (tx - x) * (tx - x) + (ty - y) * (ty - y);
+    let bx = x;
+    let by = y;
+    for (let ny = y - 1; ny <= y + 1; ny++) {
+      for (let nx = x - 1; nx <= x + 1; nx++) {
+        const d = (tx - nx) * (tx - nx) + (ty - ny) * (ty - ny);
+        if (d < best && fits(nx, ny)) {
+          best = d;
+          bx = nx;
+          by = ny;
+        }
+      }
+    }
+    if (bx === x && by === y) break; // as near as it gets
+    x = bx;
+    y = by;
+    c.x[k] = x;
+    c.y[k] = y;
+    if (touchingAny(k, DEADLY, 1) >= 0) {
+      startDying(k);
+      return;
+    }
+  }
+  c.state[k] = S_HELD;
+  c.ground[k] = 0;
+  c.vx[k] += (x - fromX - c.vx[k]) * HOLD_EASE;
+  c.vy[k] += (y - fromY - c.vy[k]) * HOLD_EASE;
+}
+
 /** Knocked about by a shake (and how eggs always move): pushed, bounced, spun. */
 function tumble(k: number, sub: number, isEgg: boolean): void {
   const c = C;
@@ -939,7 +1116,7 @@ function dying(k: number): void {
   const c = C;
   c.timer[k]++;
   if (c.timer[k] >= DYING_TICKS) {
-    c.species[k] = 0;
+    removeCreature(c, k);
     count--;
     return;
   }
@@ -953,6 +1130,7 @@ function dying(k: number): void {
 
 function startDying(k: number): void {
   const c = C;
+  if (c.hold.slot === k) c.hold.slot = -1; // it slips out of the player's hand
   c.state[k] = S_DYING;
   c.timer[k] = 0;
   c.vx[k] = 0;
@@ -1065,8 +1243,42 @@ function fits(x: number, y: number): boolean {
 
 /** True if cell i can't be walked through (see BLOCKS). */
 function blocks(i: number): boolean {
+  return solid(i) || (IN_GROUND[G.type[i]] === 1 && inGround(i));
+}
+
+/** True if what is in cell i is solid to an animal by itself. */
+function solid(i: number): boolean {
   const b = BLOCKS[G.type[i]];
-  return b === BLOCK_SOLID || (b === BLOCK_UNLESS_GROWN && (G.aux[i] & ID_MASK) === 0);
+  return b === BLOCK_SOLID || (b === BLOCK_UNLESS_GROWN && !isGrown(G, i));
+}
+
+/** True if cell i is part of a land plant the animals pass in front of. */
+function scenery(i: number): boolean {
+  return SCENERY[G.type[i]] === 1 && !solid(i);
+}
+
+/**
+ * True if trunk or root cell i is in the ground: solid ground on both sides of the trunk
+ * (or the roots), level with it, or on one side with the other sloping down no steeper than
+ * a cell per cell. It carries an animal as that ground does, so that a trunk going down into
+ * soil (or with sand or snow heaped up round it) is no pit to fall into.
+ */
+function inGround(i: number): boolean {
+  return groundBeside(i, -1) + groundBeside(i, 1) > 2;
+}
+
+/** The ground beside the trunk or roots that cell i is in, going by `step`: 2 level with it, 1 down a slope, 0 none. */
+function groundBeside(i: number, step: number): number {
+  let j = i + step;
+  let d = 1;
+  while (IN_GROUND[G.type[j]] === 1 && !solid(j)) {
+    if (d === TRUNK_MAX) return G.type[j] === ROOT ? 2 : 0; // (so many roots are ground)
+    j += step;
+    d++;
+  }
+  if (solid(j)) return 2;
+  j += d * size;
+  return solid(j) || G.type[j] === ROOT ? 1 : 0;
 }
 
 /** True if there is something to stand on right under the feet. */
@@ -1112,7 +1324,7 @@ function tipOff(k: number): void {
   if (fits(nx, c.y[k])) c.x[k] = nx;
 }
 
-/** True if cell i holds up the current body (anything solid, and leaves for a percher). */
+/** True if cell i holds up the current body (anything solid, and a tree's leaves for a percher). */
 function holds(i: number): boolean {
   return blocks(i) || (perch && PERCH[G.type[i]] === 1);
 }
@@ -1191,6 +1403,8 @@ function integrate(k: number, walking: boolean, bouncy: boolean): void {
       else if (fits(x, ny) && !landsOnLeaves(x, y, ny)) y = ny;
       else {
         hitY = true;
+        // (Rounding must not let a percher sink into the leaves it sits on, row by row.)
+        if (perch && sy > 0) y = Math.round(y);
         sy = 0;
       }
     }
@@ -1205,7 +1419,7 @@ function integrate(k: number, walking: boolean, bouncy: boolean): void {
   c.vy[k] = vy;
 }
 
-/** Buried (sand poured over it, a plant grown into it): climbs out upwards, or sideways. */
+/** Buried (sand, wood or leaves poured over it): climbs out upwards, or sideways. */
 function unstick(k: number): void {
   const c = C;
   const x = c.x[k];
@@ -1215,16 +1429,73 @@ function unstick(k: number): void {
   else if (fits(x + 1, y)) c.x[k] = x + 1;
   else if (fits(x, y - 2)) c.y[k] = y - 2;
   else {
-    // Deep under: it digs its way up, a row every DIG_TICKS, until it is out.
-    const top = Math.round(y) - BH;
-    const xx = Math.round(x);
-    if ((TICK + k) % DIG_TICKS !== 0 || top < 0 || G.mask[top * size + xx] === 0) return;
-    c.y[k] = y - 1;
-    // An animal tunnelling up through dirt is the first sign of wiener dogs.
-    if (c.stage[k] !== EGG && G.type[top * size + xx] === DIRT)
-      reportCreated(EV, DOG_EGG, centreCell(k));
+    // Deep under: it digs its way out, a row every DIG_TICKS.
+    if ((TICK + k) % DIG_TICKS !== 0) return;
+    const way = wayOut(x, y);
+    if (way < 0) digUp(k);
+    else if (way > 0) c.y[k] = y + 1;
+    else {
+      // Filled right up to the glass above it, and down to it below: over to the nearest
+      // place where it is not, by way of the middle of the ball where the glass is close.
+      const side = sideOut(x, y);
+      if (side === 0) digUp(k);
+      else if (!glassAt(x + side, y) || Math.abs(y - G.cy) < 1) c.x[k] = x + side;
+      else c.y[k] = y + (y < G.cy ? 1 : -1);
+    }
   }
   c.vy[k] = 0;
+}
+
+/**
+ * True if it is in a plant that lies buried itself (sand poured over a bush): from the
+ * middle of its body there is only plant, then solid stuff, upwards and to both sides. It
+ * fits in there, but would never get out by walking.
+ */
+function shutIn(k: number): boolean {
+  const i = centreCell(k);
+  if (!scenery(i)) return false;
+  const up = pastPlant(i, -size);
+  return solid(up) && G.type[up] !== WALL && solid(pastPlant(i, -1)) && solid(pastPlant(i, 1));
+}
+
+/** The first cell from i on, going by `step`, that is no land plant (the glass at the latest). */
+function pastPlant(i: number, step: number): number {
+  let j = i + step;
+  while (scenery(j)) j += step;
+  return j;
+}
+
+/** Moves a row up, through whatever is there but the glass. */
+function digUp(k: number): void {
+  const c = C;
+  const top = Math.round(c.y[k]) - BH;
+  const x = Math.round(c.x[k]);
+  if (top < 0 || G.mask[top * size + x] === 0) return;
+  c.y[k] -= 1;
+  // An animal tunnelling up through dirt is the first sign of wiener dogs.
+  if (c.stage[k] !== EGG && G.type[top * size + x] === DIRT)
+    reportCreated(EV, DOG_EGG, centreCell(k));
+  c.vy[k] = 0;
+}
+
+/** Which way (-1 up, else 1 down) there is room for the body straight above or below (x, y), or 0. */
+function wayOut(x: number, y: number): number {
+  const xx = Math.round(x);
+  const yy = Math.round(y);
+  if (xx < 0 || xx >= size) return 0;
+  for (let to = yy - 1; to >= BH && G.mask[(to - BH + 1) * size + xx] === 1; to--)
+    if (fits(x, to)) return -1;
+  for (let to = yy + 1; to < size && G.mask[to * size + xx] === 1; to++) if (fits(x, to)) return 1;
+  return 0;
+}
+
+/** Which side (-1 left, 1 right) the nearest column with room for the body is on, or 0 if there is none. */
+function sideOut(x: number, y: number): number {
+  for (let d = 1; d < size; d++) {
+    if (wayOut(x - d, y) !== 0) return -1;
+    if (wayOut(x + d, y) !== 0) return 1;
+  }
+  return 0;
 }
 
 /** True if any of the glass is where the body would be with its feet at (x, y). */
@@ -1259,11 +1530,16 @@ function wetRows(x: number, y: number): number {
 /**
  * The liquid at cell i, or 0. Seaweed (or a spore) standing in the water counts as
  * that water (the liquid above its strand), so a fish in a seaweed bed knows it is
- * still swimming; a strand left high and dry is not water.
+ * still swimming; a strand left high and dry is not water. A land plant with water beside
+ * it at that height counts as that water too: animals swim past in front of a flooded tree.
  */
 function waterAt(i: number): number {
   const type = G.type;
   let t = type[i];
+  if (scenery(i)) {
+    t = type[pastPlant(i, -1)];
+    if (LIQUID[t] === 0) t = type[pastPlant(i, 1)];
+  }
   while (SEA_PLANT[t] === 1 && i >= size) {
     i -= size;
     t = type[i];
@@ -1274,6 +1550,29 @@ function waterAt(i: number): number {
 function liquidAt(x: number, y: number): boolean {
   if (x < 0 || y < 0 || x >= size || y >= size) return false;
   return waterAt(y * size + x) !== 0;
+}
+
+/**
+ * True if the ground within `reach` cells in front of the body is under a liquid: down
+ * each column from a step above its feet, a liquid comes before anything solid.
+ */
+function liquidAhead(k: number, reach: number): boolean {
+  const c = C;
+  const f = c.facing[k];
+  const x0 = Math.round(c.x[k]) - (BW >> 1);
+  const front = f > 0 ? x0 + BW - 1 : x0;
+  const top = Math.max(0, Math.round(c.y[k]) - 2);
+  const bottom = Math.min(size - 1, top + CAT_LOOK_DOWN);
+  for (let d = 1; d <= reach; d++) {
+    const x = front + f * d;
+    if (x < 0 || x >= size) return false;
+    for (let y = top; y <= bottom; y++) {
+      const i = y * size + x;
+      if (waterAt(i) !== 0) return true;
+      if (blocks(i)) break;
+    }
+  }
+  return false;
 }
 
 /** Walking speed on what it stands on or wades in. */
@@ -1381,6 +1680,26 @@ function woodInside(k: number): boolean {
     }
   }
   return false;
+}
+
+/** woodNear's answer when there is none. */
+const NO_WOOD = 2;
+
+/** The side (-1 left, 1 right) with wood within CLIMB_REACH cells of the body, in front first; or NO_WOOD. */
+function woodNear(k: number): number {
+  const x0 = Math.round(C.x[k]) - (BW >> 1);
+  const yb = Math.round(C.y[k]);
+  const f = C.facing[k];
+  for (let d = 1; d <= CLIMB_REACH; d++) {
+    for (let s = f; ; s = -f) {
+      const x = s > 0 ? x0 + BW - 1 + d : x0 - d;
+      for (let y = yb - BH + 1; y <= yb; y++) {
+        if (x >= 0 && x < size && y >= 0 && y < size && G.type[y * size + x] === WOOD) return s;
+      }
+      if (s !== f) break;
+    }
+  }
+  return NO_WOOD;
 }
 
 /** The column of seaweed under a swimming duck (within a few cells either side), or -1. */

@@ -9,8 +9,9 @@ export const ROOM_TEMP = 20;
 export const FLAG_UPDATED = 1;
 export const FLAG_WET = 2;
 /**
- * A pool (oil) burning on its surface; on a fire cell, a flame off such a pool, which
- * leaves no ash (see burning.ts).
+ * A pool (oil) burning on its surface, or a grown plant's cell burning in place; on a
+ * fire cell, a flame off such a pool or plant, which leaves no ash (see burning.ts and
+ * plantFire.ts).
  */
 export const FLAG_BURNING = 4;
 /** Liquids: set while the cell is flowing left, so a stream keeps its direction. */
@@ -73,7 +74,8 @@ export interface Grid {
   readonly rowMax: Int16Array;
   /**
    * Plant cells: which plant they belong to and, for growth tips and hanging fruit,
-   * their role and state (see plants.ts for the bit layout). 0 for everything else.
+   * their role and state; a scene's trees have only a mark there (see plants.ts for the
+   * bit layout). 0 for everything else.
    */
   readonly aux: Uint32Array;
   /** The plants growing in the ball, indexed by the plant id in aux. */

@@ -881,3 +881,15 @@ body {
 canvas.swatch.egg {
   border-color: transparent;
 }
+
+/* Item pictures (pictures.ts) have no square either. They are 16 pixels wide, so
+   they fill 32 px without a border and every pixel is a whole 2 px; where the
+   swatch is bigger, the rest is room round them. */
+canvas.swatch.picture {
+  border: 0;
+}
+
+.current canvas.swatch.picture,
+.banner canvas.swatch.picture {
+  padding: 4px;
+}

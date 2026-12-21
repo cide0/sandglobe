@@ -3,6 +3,7 @@ import {
   AQUATIC,
   bodyH,
   bodyW,
+  CAT,
   EGG,
   FISH,
   FISH_COLOURS,
@@ -21,6 +22,7 @@ import {
   S_DYING,
   S_FLEE,
   S_FLY,
+  S_HELD,
   S_SLEEP,
   S_SWIM,
   S_TUMBLE,
@@ -45,9 +47,9 @@ import { packHex } from './color';
 
 /**
  * In a sheet a frame is ART_H art pixels high and the sheet's width / 5 wide: 8 for
- * most animals, 12 for the wiener dog (the effects sheet's are 8). In the atlas each
- * frame sits in the middle of a FRAME × FRAME cell, so every sprite turns about the
- * same centre; a sheet has up to FRAMES of them (5 across, 3 down).
+ * most animals, 12 for the wiener dog, unicorn and cat (the effects sheet's are 8).
+ * In the atlas each frame sits in the middle of a FRAME × FRAME cell, so every sprite
+ * turns about the same centre; a sheet has up to FRAMES of them (5 across, 3 down).
  */
 const ART_H = 8;
 const FRAME = 12;
@@ -66,6 +68,8 @@ const SLEEP = 4;
 const BABY_ROW = 5;
 const EGG_WHOLE = 10;
 const EGG_CRACKED = 11;
+/** The cat's two crouches before a pounce (adult, kitten) fill the egg row's spare frames. */
+const CAT_CROUCH = 12;
 /** Frames in the effects sheet (sheet 0). */
 const GHOST = 0;
 const ZZZ = 1;
@@ -297,7 +301,10 @@ export function drawCreatures(
       if (state === S_WALK || state === S_FLEE)
         frame = row + WALK + (((tick >> (state === S_FLEE ? 2 : 3)) + k) & 1);
       else if (state === S_SWIM) frame = row + WALK + (((tick >> 4) + k) & 1);
-      else if (state === S_ACT || state === S_CLIMB) frame = row + ACT;
+      else if (sp === CAT && state === S_ACT && c.ground[k] === 1)
+        frame = CAT_CROUCH + (stage === ADULT ? 0 : 1);
+      else if (state === S_ACT || state === S_CLIMB || (state === S_HELD && AQUATIC[sp]))
+        frame = row + ACT; // (a fish flops in the player's hand; the others just hang)
       else if (state === S_SLEEP) frame = row + SLEEP;
       else if (state === S_FLY && AQUATIC[sp]) frame = row + WALK + (((tick >> 3) + k) & 1);
       else if (state === S_TUMBLE) rot = c.spin[k];

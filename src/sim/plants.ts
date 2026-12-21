@@ -1,6 +1,13 @@
 import { placeCell } from './brush';
 import { reportCreated, type SimEvents } from './events';
-import { FLAG_GROWN_EVEN, FLAG_GROWN_ODD, type Grid } from './grid';
+import {
+  emptyCell,
+  FLAG_BURNING,
+  FLAG_GROWN_EVEN,
+  FLAG_GROWN_ODD,
+  swapCells,
+  type Grid,
+} from './grid';
 import {
   ACORN,
   AETHER,
@@ -78,17 +85,22 @@ import type { Rng } from '../util/rng';
  * leaves. Each species is a small rule set for its tips. Every grown cell is anchored
  * (static): shaking never breaks a plant, but it does shake its fruit loose. Only
  * tips grow; a finished plant just counts its cells, drinks through its roots and now
- * and then makes fruit, nectar or seeds.
+ * and then makes fruit, nectar or seeds. Loose seeds never stand in a plant's way: it
+ * pushes them aside or, with no room beside them, grows over them. A loose seed that has
+ * not sprouted 20 seconds after it was poured or dropped vanishes (see SEED_AGES).
  *
  * Plants need water: their roots drink from wet soil nearby into the plant's store,
- * and growing and living use it up. Flowers and grass get by on plain dirt. In a long drought leaves wilt and fall as dry
- * leaves; with water again, a tree grows them back. Frost kills every plant but pines
- * and seaweed; fire, acid and lava destroy them like any other material (reactions.ts).
+ * and growing and living use it up. Grass, flowers, berry bushes and oaks get by on
+ * plain dirt (see DIRT_CAP). In a long drought leaves wilt and fall as dry leaves; with water
+ * again, a tree or bush grows them back. Frost kills every plant but pines
+ * and seaweed; acid destroys them like any other material (reactions.ts), and once lit
+ * they burn down whole, roots and all (plantFire.ts).
  * Aether makes a plant grow and fruit at once.
  *
  * aux bits of a plant cell: 0–7 plant id, 8–11 role, 12–14 direction (motion.ts DIR_X),
- * 15–19 count (steps left), 20–23 extra (per role). Hanging fruit is a powder cell
- * with role R_FRUIT; the step loop leaves any powder with aux set where it is.
+ * 15–19 count (steps left), 20–23 extra (per role), 24 GROWN_MARK, 25 LEFTOVER. Hanging
+ * fruit is a powder cell with role R_FRUIT; the step loop leaves any powder with aux set
+ * where it is.
  */
 
 // ---- aux layout ----
@@ -98,12 +110,28 @@ const ROLE_SHIFT = 8;
 const DIR_SHIFT = 12;
 const COUNT_SHIFT = 15;
 const EXTRA_SHIFT = 20;
+/**
+ * Marks wood, leaves or needles as part of a tree that has no plant record (its id is 0):
+ * a preset scene's tree (scenes/build.ts), or what is left of a plant whose record is gone
+ * (with LEFTOVER). It counts as grown (isGrown) but does not live:
+ * no growing, drinking, fruit or frost. Any change of material clears it, as it does all
+ * of aux. Only for cells that never move (a powder with aux set would hang in the air).
+ */
+export const GROWN_MARK = 1 << 24;
+/** With GROWN_MARK: the dead remains of a plant, which do not keep a new tree away. */
+export const LEFTOVER = 1 << 25;
 
 /** A plain grown cell. */
 export const R_NONE = 0;
-/** Tips (R_STEM to R_ARM). The main stem or trunk: grows along its direction for count steps. */
+/**
+ * Tips (R_STEM to R_ARM). The main stem or trunk: grows along its direction for count
+ * steps (an oak's trunk is taller than count can say: `extra` holds the higher bits).
+ */
 export const R_STEM = 1;
-/** A branch: grows along its direction (bending up, or drooping for pines) for count steps. */
+/**
+ * A branch: grows along its direction (bending up, or drooping for pines) for count
+ * steps, the first `extra` of them two thick (oaks).
+ */
 export const R_BRANCH = 2;
 /** A crown: fills leaves within `extra` cells, count more times. */
 export const R_CROWN = 3;
@@ -145,15 +173,24 @@ export function auxExtra(a: number): number {
 export const PLANT_EVERY = 2;
 /** A seed sprouts after resting on good soil for this many checks (every 4 passes: about 1.6 s, time to bury it). */
 const SPROUT_CHECKS = 12;
+/**
+ * A loose seed that has not sprouted vanishes when it has aged this many times. It ages once
+ * every SEED_AGE_PASSES plant passes (1 s), wherever it is and whatever happens to it, each
+ * seed in its own pass (picked by its shade): so it lasts 20 to 21 s, and a heap goes grain
+ * by grain. Its cell's life holds both counts: its age times SPROUT_CHECKS, plus
+ * the checks it has rested on good soil. That fills the 8 bits (21 * 12 = 252), and moves with
+ * the cell; a new cell starts at 0, a loaded globe's seeds too.
+ */
+const SEED_AGES = 21;
+const SEED_AGE_PASSES = 30;
 /** Chance that a grass seed sprouting in mud blooms into a flower instead (how flower seeds are found). */
 const MUD_BLOOM = 0.25;
 /** Water a new plant starts with (the seed's store): enough to grow a flower or a bush. */
 const START_WATER = 0.5;
 /** Water one root sample of wet soil gives. */
 const DRINK = 0.002;
-/** Water one root sample of plain dirt gives a flower, up to DIRT_CAP: enough to live on, not to drip nectar (NECTAR_WATER). */
+/** Water one root sample of plain dirt gives, up to the species' DIRT_CAP. */
 const DIRT_DRINK = 0.001;
-const DIRT_CAP = 0.2;
 /** Below this temperature (°C) frost kills plants that are not hardy. */
 export const FROST = -3;
 /** Sand this warm counts as hot (cactus). */
@@ -175,6 +212,27 @@ const GRASS_GROW = 0.1;
 const GRASS_SPREAD = 0.1;
 /** Ground this warm dries grass out. */
 const GRASS_SCORCH = 45;
+/**
+ * A big oak's trunk is this many cells tall, up to OAK_EXTRA more, with a crown over it;
+ * where there is less room it takes OAK_ROOM of that.
+ */
+const OAK_HEIGHT = 64;
+const OAK_EXTRA = 15;
+const OAK_ROOM = 0.8;
+/** The part of an oak's trunk that has branches: this much of its height from the top. */
+const OAK_BRANCHED = 0.55;
+/**
+ * An oak needs this many cells of ground free of other tree trunks on every side to
+ * sprout: a tap with a middling brush full of acorns grows one tree.
+ */
+const OAK_SPACING = 13;
+/**
+ * With this many oaks in the ball, another sprouts only in the open, not under a tree's
+ * crown: so the acorns shaken down from a few oaks do not fill the whole ball with trees.
+ */
+const OAK_WOOD = 6;
+/** An acorn lying on plants up to this many cells tall takes root under them. */
+const UNDERGROWTH = 10;
 /** Flowers fling their seeds up to this many cells to the side. */
 const SCATTER = 6;
 /** Seaweed's spores drift further through the water. */
@@ -214,6 +272,24 @@ KIND[BERRIES] = K_FRUIT;
 KIND[GRASS] = K_GRASS;
 KIND[DRY_GRASS] = K_GRASS;
 
+/**
+ * Is cell i part of a grown plant (or fruit still hanging on one)? The one place that
+ * decides it: such a cell burns as a plant does (plantFire.ts), and is scenery to the
+ * animals, which walk past in front of it (creatures/update.ts).
+ * Wood, leaves and fruit can also be poured or fallen: they count only while they
+ * belong to a plant, or with GROWN_MARK. Every other plant part is only ever grown.
+ */
+export function isGrown(g: Grid, i: number): boolean {
+  const t = g.type[i];
+  return ALWAYS_GROWN[t] === 1 || (OWNABLE[t] === 1 && (g.aux[i] & (ID_MASK | GROWN_MARK)) !== 0);
+}
+const ALWAYS_GROWN = new Uint8Array(N);
+for (let m = 0; m < N; m++)
+  if ((KIND[m] === K_PART && m !== WOOD && m !== LEAVES) || KIND[m] === K_GRASS)
+    ALWAYS_GROWN[m] = 1;
+const OWNABLE = new Uint8Array(N);
+for (const m of [WOOD, LEAVES, BERRIES, ACORN, PINE_CONE]) OWNABLE[m] = 1;
+
 /** Soft ground roots grow into (and mushrooms push up through). */
 const SOIL = new Uint8Array(N);
 for (const m of [DIRT, MUD, CLAY, SAND, SNOW, GRAVEL, ASH]) SOIL[m] = 1;
@@ -227,6 +303,10 @@ SEA[WATER] = 1;
 /** Soft parts that wilt in a drought or a frost and fall as dry leaves. */
 const LEAFY = new Uint8Array(N);
 for (const m of [LEAVES, NEEDLES, FLOWER, STEM]) LEAFY[m] = 1;
+
+/** Soft parts of other plants, which a growing oak's wood takes the place of (see yields). */
+const SOFT = new Uint8Array(N);
+for (const m of [LEAVES, NEEDLES, FLOWER, STEM, GRASS, DRY_GRASS]) SOFT[m] = 1;
 
 const SEED_SPECIES = new Uint8Array(N);
 SEED_SPECIES[GRASS_SEED] = SP_GRASS;
@@ -254,21 +334,28 @@ const STEM_MAT = Uint8Array.from([0, STEM, WOOD, WOOD, WOOD, CACTUS, SEAWEED, MU
 /** Chance per pass that a tip grows. */
 const GROW = Float32Array.from([0, 0.2, 0.16, 0.16, 0.16, 0.08, 0.14, 0.16, 0]);
 /** Water each grown cell costs, water used per pass, and the least it grows with. */
-const COST = Float32Array.from([0, 0.004, 0.003, 0.0015, 0.0015, 0.0005, 0, 0.001, 0]);
+const COST = Float32Array.from([0, 0.004, 0.003, 0.001, 0.0015, 0.0005, 0, 0.001, 0]);
 const UPKEEP = Float32Array.from([0, 0.0002, 0.0002, 0.0003, 0.0002, 0.00002, 0, 0.0001, 0]);
 const MIN_WATER = Float32Array.from([0, 0.1, 0.1, 0.1, 0.1, 0.01, 0, 0.05, 0]);
 /** Survives frost. */
 const HARDY = Uint8Array.from([0, 0, 0, 0, 1, 0, 1, 0, 0]);
 /** Wilts in a drought. */
 const WILTS = Uint8Array.from([0, 1, 1, 1, 0, 0, 0, 0, 0]);
-/** Lives on plain dirt: its roots draw a little water from it. */
-const DIRT_FED = Uint8Array.from([0, 1, 0, 0, 0, 0, 0, 0, 0]);
+/**
+ * How full plain dirt keeps a plant's store (0: it draws nothing from dirt, and needs
+ * wet soil). A flower gets enough to live on, not to drip nectar (NECTAR_WATER); a bush
+ * or an oak enough to bear fruit (FRUIT_WATER) and to grow lost leaves back (REGROW_WATER).
+ */
+const DIRT_CAP = Float32Array.from([0, 0.2, 0.4, 0.4, 0, 0, 0, 0, 0]);
 /** Grows roots. */
 const ROOTED = Uint8Array.from([0, 1, 1, 1, 1, 1, 0, 0, 0]);
 /** Hanging fruit: what, at most how many, chance per pass a new one is due, chance per pass one falls by itself. */
 const FRUIT_MAT = Uint8Array.from([0, 0, BERRIES, ACORN, PINE_CONE, 0, 0, 0, 0]);
-const FRUIT_CAP = Uint8Array.from([0, 0, 8, 6, 5, 0, 0, 0, 0]);
+const FRUIT_CAP = Uint8Array.from([0, 0, 8, 8, 5, 0, 0, 0, 0]);
 const FRUIT_RATE = Float32Array.from([0, 0, 0.02, 0.01, 0.01, 0, 0, 0, 0]);
+/** A plant's store must be over this for a new fruit, and over REGROW_WATER to grow leaves back after a drought. */
+const FRUIT_WATER = 0.2;
+const REGROW_WATER = 0.3;
 const FRUIT_FALL = new Float32Array(N);
 FRUIT_FALL[BERRIES] = 0.0006;
 FRUIT_FALL[ACORN] = 0.00001;
@@ -283,6 +370,8 @@ const NECTAR_WATER = 0.5;
 const DUE_FRUIT = 1;
 const DUE_SEED = 2;
 const DUE_NECTAR = 4;
+/** It has lost leaves to a drought and has water again: its branches grow them back. */
+const DUE_LEAVES = 8;
 
 /**
  * Flower forms (P.colour bits 4–6; the petal colour is bits 0–2, one of the flower
@@ -312,6 +401,8 @@ let downDir = -1;
 let upDir = 4;
 let push = 0;
 let pass = 0;
+/** Living oaks, counted at the start of the pass. */
+let oaks = 0;
 /** This pass's grown mark, and the other one (last pass's, to clear). */
 let grownMark = FLAG_GROWN_EVEN;
 let oldMark = FLAG_GROWN_ODD;
@@ -361,9 +452,12 @@ export function stepPlants(g: Grid, rng: Rng, events: SimEvents, m: Gravity, tic
 
 function beginPass(): void {
   const p = P;
+  oaks = 0;
   for (let id = 1; id < MAX_PLANTS; id++) {
     const st = p.state[id];
     if (st === PLANT_FREE) continue;
+    // (Last pass's counts; a globe just loaded has none yet.)
+    const bare = p.cells[id] > 0 && p.leaves[id] * 8 < p.peak[id] * 7;
     p.cells[id] = 0;
     p.tips[id] = 0;
     p.leaves[id] = 0;
@@ -371,6 +465,7 @@ function beginPass(): void {
     p.fruit[id] = 0;
     if (p.age[id] < 65535) p.age[id]++;
     const sp = p.species[id];
+    if (sp === SP_OAK && st !== PLANT_DEAD) oaks++;
     let mult = 1;
     if (p.boost[id] > 0) {
       p.boost[id]--;
@@ -384,7 +479,7 @@ function beginPass(): void {
       if (
         FRUIT_RATE[sp] > 0 &&
         p.fruitPrev[id] < FRUIT_CAP[sp] &&
-        p.water[id] > 0.2 &&
+        p.water[id] > FRUIT_WATER &&
         RNG.chance(FRUIT_RATE[sp] * mult)
       )
         due |= DUE_FRUIT;
@@ -392,6 +487,7 @@ function beginPass(): void {
         due |= DUE_SEED;
       if (NECTAR_RATE[sp] > 0 && p.water[id] > NECTAR_WATER && RNG.chance(NECTAR_RATE[sp] * mult))
         due |= DUE_NECTAR;
+      if (bare && p.dry[id] === 0 && p.water[id] > REGROW_WATER) due |= DUE_LEAVES;
     }
     p.due[id] = due;
   }
@@ -453,18 +549,75 @@ function nearBoth(i: number, a: number, b: number, reach: number): boolean {
   return false;
 }
 
-function canGrow(t: number, sp: number): boolean {
-  if (sp === SP_SEAWEED) return SEA[t] === 1;
+/** True if material t is free room: water for seaweed, air (but no flames) for the rest. */
+function isRoom(t: number, sea: boolean): boolean {
+  if (sea) return SEA[t] === 1;
   if (t === EMPTY) return true;
   return FAMILY[t] === FAMILY_GAS && t !== FIRE && t !== SPARK;
+}
+
+/** True if cell j holds a loose seed (not fruit hanging on its plant). */
+function looseSeed(j: number): boolean {
+  return KIND[G.type[j]] === K_SEED && G.aux[j] === 0;
+}
+
+/** True if a plant of species sp can grow into cell j: free room, or a loose seed (see place). */
+function canGrow(j: number, sp: number): boolean {
+  return isRoom(G.type[j], sp === SP_SEAWEED) || looseSeed(j);
+}
+
+/**
+ * True if an oak's wood takes the place of what is in cell j: grass, flowers, leaves and
+ * hanging fruit of any plant, so neighbours never stunt it. The trunk also goes through
+ * branches (its own or another tree's), but never through a trunk.
+ */
+function yields(j: number, trunk: boolean): boolean {
+  const t = G.type[j];
+  const a = G.aux[j];
+  if (KIND[t] === K_GRASS) return true;
+  if ((a & ID_MASK) === 0) return false; // poured leaves and the like stay
+  const role = auxRole(a);
+  return SOFT[t] === 1 || role === R_FRUIT || (trunk && t === WOOD && role === R_LIMB);
 }
 
 function isAir(t: number): boolean {
   return t === EMPTY || FAMILY[t] === FAMILY_GAS;
 }
 
-/** Makes cell j a grown cell of material m with aux a, done for this pass. */
+/** The first cell from c on, going up, that is not a loose seed: c itself, or what lies on a heap. */
+function pastSeeds(c: number): number {
+  const step = OFF[upDir];
+  while (looseSeed(c)) c += step; // ends at the glass at the latest
+  return c;
+}
+
+/** Turns from up, in the order a seed is pushed: to the sides first, straight up or down last. */
+const PUSH_TURNS = Int8Array.from([2, 6, 1, 7, 3, 5, 0, 4]);
+
+/**
+ * Pushes the seed at j into free room next to it, if there is any (else it stays, to be
+ * grown over). The pass may come by the seed again where it lands, or miss it: at worst
+ * it counts one check of its rest, or one second of its age, twice or not at all.
+ */
+function pushSeed(j: number, sea: boolean): void {
+  const flip = RNG.next() & 1;
+  for (let k = 0; k < 8; k++) {
+    const n = j + OFF[(upDir + PUSH_TURNS[k ^ flip]) & 7];
+    if (isRoom(G.type[n], sea)) {
+      swapCells(G, j, n);
+      return;
+    }
+  }
+}
+
+/** Grows a cell of material m with aux a at j, pushing a loose seed there aside. */
 function place(j: number, m: number, a: number): void {
+  if (looseSeed(j)) pushSeed(j, m === SEAWEED);
+  turnInto(j, m, a);
+}
+
+/** Makes cell j a grown cell of material m with aux a, done for this pass. */
+function turnInto(j: number, m: number, a: number): void {
   placeCell(G, j, m, RNG.next());
   G.aux[j] = a;
   G.flags[j] = (G.flags[j] & ~oldMark) | grownMark;
@@ -480,13 +633,29 @@ function grewNow(i: number): boolean {
 
 /** Grows cell j for plant id (paying its water), unless it cannot. */
 function grow(j: number, m: number, a: number, id: number, sp: number): boolean {
-  if (!canGrow(G.type[j], sp)) return false;
+  if (!canGrow(j, sp)) return false;
   place(j, m, a);
+  pay(j, id, sp);
+  return true;
+}
+
+/** Plant id has grown cell j: takes the water it cost. */
+function pay(j: number, id: number, sp: number): void {
   if (P.boost[id] === 0) {
     const w = P.water[id] - COST[sp];
     P.water[id] = w > 0 ? w : 0;
   }
   P.lastCell[id] = j;
+}
+
+/** Grows wood of oak id at j, also in place of what yields to it, unless it cannot. */
+function growWood(j: number, a: number, id: number, trunk: boolean): boolean {
+  if (!canGrow(j, SP_OAK)) {
+    if (!yields(j, trunk)) return false;
+    if (KIND[G.type[j]] === K_SEED) loosen(j); // an acorn hanging there: pushed aside, not lost
+  }
+  place(j, WOOD, a);
+  pay(j, id, SP_OAK);
   return true;
 }
 
@@ -516,6 +685,83 @@ function moistNear(i: number): boolean {
   return false;
 }
 
+/**
+ * True if cell a's aux says it is part of a preset scene's tree, which counts as living
+ * (the remains of a dead plant do not).
+ */
+function sceneTree(a: number): boolean {
+  return (a & (GROWN_MARK | LEFTOVER)) === GROWN_MARK;
+}
+
+/**
+ * True if there is no room for another oak at i: the trunk of a living tree (or a scene's)
+ * stands within OAK_SPACING cells, or there is a wood already (OAK_WOOD) and a tree's crown over i.
+ */
+function crowded(i: number): boolean {
+  const { type, aux } = G;
+  if (oaks >= OAK_WOOD && shaded(i)) return true;
+  const x0 = i % size;
+  const y0 = (i / size) | 0;
+  const yEnd = Math.min(size - 1, y0 + OAK_SPACING);
+  const xEnd = Math.min(size - 1, x0 + OAK_SPACING);
+  for (let y = Math.max(0, y0 - OAK_SPACING); y <= yEnd; y++) {
+    for (let x = Math.max(0, x0 - OAK_SPACING); x <= xEnd; x++) {
+      const j = y * size + x;
+      if (type[j] !== WOOD) continue;
+      if (sceneTree(aux[j])) return true;
+      const role = auxRole(aux[j]);
+      if (role !== R_NONE && role !== R_STEM) continue; // only a branch
+      const id = aux[j] & ID_MASK;
+      const sp = P.species[id];
+      if (id !== 0 && P.state[id] !== PLANT_DEAD && (sp === SP_OAK || sp === SP_PINE)) return true;
+    }
+  }
+  return false;
+}
+
+/** True if a tree's branches or leaves are straight above i. */
+function shaded(i: number): boolean {
+  const { type, aux, mask } = G;
+  const step = OFF[upDir];
+  for (let c = i + step; mask[c] === 1; c += step) {
+    const t = type[c];
+    if (t !== LEAVES && t !== NEEDLES && t !== WOOD) continue;
+    if (sceneTree(aux[c])) return true;
+    const sp = P.species[aux[c] & ID_MASK]; // (poured leaves and wood have no id)
+    if (sp === SP_OAK || sp === SP_PINE) return true;
+  }
+  return false;
+}
+
+/** How many cells an oak's trunk can grow up from i before something stops it. */
+function headroom(i: number): number {
+  const step = OFF[upDir];
+  let n = 0;
+  for (let c = i + step; canGrow(c, SP_OAK) || yields(c, true); c += step) n++; // ends at the glass
+  return n;
+}
+
+/**
+ * Where an acorn at i takes root: i itself, or, if it lies on grass, a flower or a bush,
+ * the lowest cell above the ground they stand on. (Not under a tree: its crown is too high.)
+ */
+function rootSpot(i: number): number {
+  const { type, aux } = G;
+  const step = OFF[downDir];
+  if (SOFT[type[i + step]] === 0) return i;
+  let c = i;
+  for (let n = 0; n < UNDERGROWTH; n++) {
+    const t = type[c + step];
+    if (t !== EMPTY) {
+      if (SOFT[t] === 0) return c;
+      const sp = P.species[aux[c + step] & ID_MASK]; // (0 for grass and poured leaves)
+      if (sp === SP_OAK || sp === SP_PINE || (KIND[t] !== K_GRASS && sp === 0)) return i;
+    }
+    c += step;
+  }
+  return i;
+}
+
 /** True if dirt (or mud) and ash both lie within 2 of i: soil mixed with ash. */
 function ashyDirt(i: number): boolean {
   const type = G.type;
@@ -535,7 +781,10 @@ function ashyDirt(i: number): boolean {
   return ash && dirt;
 }
 
-/** How many solid cells (powder or grown, not liquid, air or other seeds) lie straight above i, up to 5. */
+/**
+ * How many solid cells (ground, or roots in it; not liquid or air) lie straight above i,
+ * up to 5. Other loose seeds do not count, and under a trunk or leaves is not buried.
+ */
 function buriedDepth(i: number): number {
   const type = G.type;
   const mask = G.mask;
@@ -543,8 +792,10 @@ function buriedDepth(i: number): number {
   let n = 0;
   for (let c = i + step; n < 5; c += step) {
     if (c < 0 || c >= type.length || mask[c] === 0) break;
+    if (looseSeed(c)) continue;
     const t = type[c];
     if (t === EMPTY || FLUID[t] === 1 || KIND[t] === K_SEED) break;
+    if (KIND[t] === K_PART && t !== ROOT && G.aux[c] !== 0) break;
     n++;
   }
   return n;
@@ -614,26 +865,63 @@ function wither(i: number): void {
 // ---- seeds ----
 
 function seed(i: number, t: number): void {
-  if (((i * 7 + pass) & 3) !== 0 || downDir < 0) return;
   const g = G;
   const life = g.life;
-  if (Math.abs(g.vx[i]) + Math.abs(g.vy[i]) > 0.3) {
-    life[i] = 0;
-    return;
+  let last = false;
+  if ((pass + g.shade[i]) % SEED_AGE_PASSES === 0) {
+    // One second older. At the end of its time it sprouts now, if it can, or never.
+    if (life[i] >= (SEED_AGES - 1) * SPROUT_CHECKS) last = true;
+    else life[i] += SPROUT_CHECKS;
   }
-  const below = i + OFF[downDir];
-  if (g.type[below] === EMPTY) {
-    life[i] = 0;
-    return;
-  }
-  const sp = sproutSpecies(i, t, below, i + OFF[upDir]);
+  if (!last && ((i * 7 + pass) & 3) !== 0) return;
+  const rested = life[i] % SPROUT_CHECKS;
+  const sp = restingSpecies(i, t);
   if (sp === 0) {
-    life[i] = 0;
+    if (last) vanish(i, t);
+    else life[i] -= rested;
     return;
   }
   // Aether makes a seed sprout at once.
-  if (!touches4(i, AETHER) && ++life[i] < SPROUT_CHECKS) return;
-  sprout(i, t, sp === SP_GRASS && g.type[below] === MUD && RNG.chance(MUD_BLOOM) ? SP_FLOWER : sp);
+  if (!last && rested < SPROUT_CHECKS - 1 && !touches4(i, AETHER)) {
+    life[i]++;
+    return;
+  }
+  const mud = g.type[i + OFF[downDir]] === MUD;
+  if (sprout(i, t, sp === SP_GRASS && mud && RNG.chance(MUD_BLOOM) ? SP_FLOWER : sp)) return;
+  // No room for it.
+  if (last) vanish(i, t);
+  else life[i] -= rested;
+}
+
+/**
+ * Takes away the seed t at i. Water closes over the gap by itself, but not in a bed of
+ * seaweed: there the gap is filled with the water round it, as it is where a duck eats
+ * seaweed, and so is a spore's, which took the place of water when its seaweed cast it.
+ */
+function vanish(i: number, t: number): void {
+  let water = EMPTY;
+  if (t === SEAWEED_SPORE || touches4(i, SEAWEED)) {
+    water = waterPast(i, OFF[upDir]);
+    if (water === EMPTY) water = waterPast(i, OFF[(upDir + 2) & 7]);
+    if (water === EMPTY) water = waterPast(i, OFF[(upDir + 6) & 7]);
+  }
+  if (water === EMPTY) emptyCell(G, i);
+  else placeCell(G, i, water, RNG.next());
+}
+
+/** The water past the seaweed and loose seeds next to i, going by `step`; or EMPTY if something else is there. */
+function waterPast(i: number, step: number): number {
+  const type = G.type;
+  let c = i + step;
+  while (type[c] === SEAWEED || looseSeed(c)) c += step; // ends at the glass at the latest
+  return SEA[type[c]] === 1 ? type[c] : EMPTY;
+}
+
+/** What the seed t at i sprouts into where it lies, or 0 if it is moving or lies on nothing good. */
+function restingSpecies(i: number, t: number): number {
+  if (downDir < 0 || Math.abs(G.vx[i]) + Math.abs(G.vy[i]) > 0.3) return 0;
+  const below = i + OFF[downDir];
+  return G.type[below] === EMPTY ? 0 : sproutSpecies(i, t, below, i + OFF[upDir]);
 }
 
 /**
@@ -642,12 +930,19 @@ function seed(i: number, t: number): void {
  * any seed under salt water seaweed (seaweed spores under fresh water too), any seed in hot, dry sand a cactus; otherwise
  * each seed has its own soils, and some grow into something new in another soil
  * (flower seeds in ashy dirt grow into berry bushes), which is how new seeds are
- * discovered. Grass and flower seeds need no water: dirt or mud will do.
+ * discovered. Grass, flower and berry seeds and acorns need no water: dirt or mud will
+ * do. An acorn may lie on small plants growing there too, but needs room between trunks.
+ *
+ * In a heap, the seeds on the ground sprout: the ones on top of them do not count as cover.
+ * Grass is too short to grow through a heap, so the grass seeds left on it grow into it.
  */
 function sproutSpecies(i: number, s: number, below: number, above: number): number {
   const type = G.type;
-  const soil = type[below];
-  const over = type[above];
+  let soil = type[below];
+  // A seed on another seed waits its turn. (A seaweed spore on some other seed does
+  // not: under fresh water, that seed would never sprout.)
+  if (looseSeed(below) && (s !== SEAWEED_SPORE || soil === SEAWEED_SPORE)) return 0;
+  const over = type[pastSeeds(above)];
   if (
     (soil === MUD || (s === MUSHROOM_SPORE && soil === DIRT && moistNear(i))) &&
     buriedDepth(i) >= 5
@@ -664,18 +959,20 @@ function sproutSpecies(i: number, s: number, below: number, above: number): numb
   }
   switch (s) {
     case GRASS_SEED:
-      return soil === DIRT || soil === MUD ? SP_GRASS : 0;
+      // On grass it joins the blade under it (see sprout), so a whole heap grows in.
+      return soil === DIRT || soil === MUD || soil === GRASS ? SP_GRASS : 0;
     case FLOWER_SEED:
       if ((soil === DIRT || soil === MUD || soil === ASH) && ashyDirt(i)) return SP_BUSH;
       return soil === DIRT || soil === MUD ? SP_FLOWER : 0;
     case BERRY_SEED:
-      if (soil === CLAY) return SP_OAK;
-      return (soil === DIRT || soil === MUD || soil === ASH) && (ashyDirt(i) || moistNear(i))
-        ? SP_BUSH
-        : 0;
+      if (soil === CLAY) return crowded(i) ? 0 : SP_OAK;
+      if (soil === ASH) return ashyDirt(i) || moistNear(i) ? SP_BUSH : 0;
+      return soil === DIRT || soil === MUD ? SP_BUSH : 0;
     case ACORN:
       if (soil === SNOW) return SP_PINE;
-      return soil === CLAY || soil === MUD || (soil === DIRT && moistNear(i)) ? SP_OAK : 0;
+      i = rootSpot(i);
+      soil = type[i + OFF[downDir]];
+      return (soil === DIRT || soil === MUD || soil === CLAY) && !crowded(i) ? SP_OAK : 0;
     case PINE_CONE:
       return soil === SNOW || ((soil === DIRT || soil === MUD) && G.temp[below] <= COLD_DIRT)
         ? SP_PINE
@@ -685,39 +982,44 @@ function sproutSpecies(i: number, s: number, below: number, above: number): numb
   }
 }
 
-/** Seed s at i sprouts as species sp: a plant record, its first stem tip and its roots. */
-function sprout(i: number, s: number, sp: number): void {
+/**
+ * Seed s at i sprouts as species sp: a plant record, its first stem tip and its roots.
+ * Returns false, leaving the seed as it is, if there is no room for the plant.
+ */
+function sprout(i: number, s: number, sp: number): boolean {
   const g = G;
   const type = g.type;
   const up = upDir;
   const down = downDir;
   if (sp === SP_GRASS) {
-    place(i, GRASS, packAux(0, R_STEM, up, RNG.int(3)));
-    return;
+    const d = OFF[down];
+    if (type[i + d] === GRASS) {
+      // On a blade: one more cell of it, or nothing if it is 3 tall already.
+      if (type[i + 2 * d] === GRASS && type[i + 3 * d] === GRASS) emptyCell(g, i);
+      else turnInto(i, GRASS, 0);
+      return true;
+    }
+    turnInto(i, GRASS, packAux(0, R_STEM, up, RNG.int(3)));
+    return true;
   }
   // A buried spore puts its mushroom up where the ground above it meets the air;
   // the threads between stay hidden in the mud.
   let at = i;
   if (sp === SP_MUSHROOM) {
     at = surfaceAbove(i);
-    if (at < 0) {
-      g.life[i] = 0;
-      return;
-    }
-  }
+    if (at < 0) return false;
+  } else if (sp === SP_OAK) at = rootSpot(i);
   const id = allocPlant(P);
-  if (id === 0) {
-    g.life[i] = 0;
-    return;
-  }
+  if (id === 0) return false;
   // A seed that grows into something new discovers that thing's seed.
   if (SEED_OF[sp] !== s) reportCreated(EV, SEED_OF[sp], i);
   P.species[id] = sp;
   P.up[id] = up;
   P.water[id] = START_WATER;
   const form = RNG.int(FLOWER_FORMS);
+  if (sp === SP_OAK) oaks++;
   P.colour[id] = RNG.int(8) | (form << 4);
-  P.lastCell[id] = i;
+  P.lastCell[id] = at;
   P.cells[id] = 1;
   let height = 0;
   let extra = 0;
@@ -729,7 +1031,10 @@ function sprout(i: number, s: number, sp: number): void {
       height = 2 + RNG.int(2);
       break;
     case SP_OAK:
-      height = 25 + RNG.int(6);
+      height = Math.min(OAK_HEIGHT + RNG.int(OAK_EXTRA), (headroom(at) * OAK_ROOM) | 0);
+      P.colour[id] = height;
+      extra = height >> 5;
+      height &= 31;
       break;
     case SP_PINE:
       height = 24 + RNG.int(7);
@@ -748,17 +1053,25 @@ function sprout(i: number, s: number, sp: number): void {
       height = 1 + RNG.int(3);
       break;
   }
-  if (at !== i) placeCell(g, i, MUD, RNG.next());
-  place(at, STEM_MAT[sp], packAux(id, R_STEM, up, height, extra));
+  if (sp === SP_MUSHROOM && at !== i) placeCell(g, i, MUD, RNG.next());
+  else if (at !== i) emptyCell(g, i);
+  const tip = packAux(id, R_STEM, up, height, extra);
+  if (at === i) turnInto(i, STEM_MAT[sp], tip);
+  else place(at, STEM_MAT[sp], tip);
   if (ROOTED[sp] === 1) {
-    const j = i + OFF[down];
+    const j = at + OFF[down];
+    // A big oak's roots reach deeper than a bush's, and it has two more of them.
+    const deep = sp === SP_OAK ? P.colour[id] >> 3 : 0;
     if (SOIL[type[j]] === 1) {
-      place(j, ROOT, packAux(id, R_ROOT, down, sp === SP_FLOWER ? 2 : 3 + RNG.int(3)));
+      place(j, ROOT, packAux(id, R_ROOT, down, sp === SP_FLOWER ? 2 : 3 + deep + RNG.int(3)));
       if (sp === SP_OAK || sp === SP_PINE || sp === SP_BUSH) {
         for (let side = 1; side <= 7; side += 6) {
           const dd = (down + side) & 7;
           const k = j + OFF[dd];
-          if (SOIL[type[k]] === 1) place(k, ROOT, packAux(id, R_ROOT, dd, 2 + RNG.int(3)));
+          if (rootable(k)) place(k, ROOT, packAux(id, R_ROOT, dd, 2 + deep + RNG.int(3)));
+          const l = j + 2 * OFF[(down + 2 * side) & 7];
+          if (deep > 3 && rootable(l))
+            place(l, ROOT, packAux(id, R_ROOT, (down + 2 * side) & 7, deep - 1 + RNG.int(3)));
         }
       }
     }
@@ -768,18 +1081,19 @@ function sprout(i: number, s: number, sp: number): void {
     for (let side = 2; side <= 6; side += 4) {
       const k = i + OFF[(up + side) & 7];
       const under = type[k + OFF[down]];
-      if (SEA[type[k]] === 1 && under !== EMPTY && FLUID[under] === 0 && RNG.chance(0.7)) {
+      if (canGrow(k, sp) && under !== EMPTY && FLUID[under] === 0 && RNG.chance(0.7)) {
         const gap = extra + 2 + RNG.int(6);
         place(k, SEAWEED, packAux(id, R_STEM, up, RNG.int(32), gap < 15 ? gap : 15));
       }
     }
   }
+  return true;
 }
 
 // ---- grass (no plant record: each blade looks after itself) ----
 
 function grass(i: number, t: number, a: number): void {
-  if (downDir < 0) return;
+  if (downDir < 0 || (G.flags[i] & FLAG_BURNING) !== 0) return;
   const g = G;
   const type = g.type;
   if (t === GRASS && g.temp[i] <= FROST) {
@@ -791,7 +1105,8 @@ function grass(i: number, t: number, a: number): void {
     if (grewNow(i) || !RNG.chance(GRASS_GROW)) return;
     const count = (a >>> COUNT_SHIFT) & 31;
     const j = i + OFF[upDir];
-    if (count > 0 && type[j] === EMPTY) place(j, GRASS, packAux(0, R_STEM, upDir, count - 1));
+    if (count > 0 && (type[j] === EMPTY || looseSeed(j)))
+      place(j, GRASS, packAux(0, R_STEM, upDir, count - 1));
     g.aux[i] = 0;
     return;
   }
@@ -825,7 +1140,9 @@ function spreadGrass(i: number): void {
     if (y < 1 || y >= size - 1) continue;
     const k = y * size + x;
     const under = type[k - up];
-    if (type[k] === EMPTY && (under === DIRT || under === MUD) && G.mask[k] === 1) {
+    // (A seed buried in the ground is no spot for a blade: only one with air above it.)
+    const free = type[k] === EMPTY || (looseSeed(k) && isAir(type[pastSeeds(k)]));
+    if (free && (under === DIRT || under === MUD) && G.mask[k] === 1) {
       place(k, GRASS, packAux(0, R_STEM, upDir, RNG.int(3)));
       return;
     }
@@ -839,13 +1156,16 @@ function part(i: number, t: number, a: number): void {
   const p = P;
   const st = p.state[id];
   if (st === PLANT_FREE || id === 0) {
-    G.aux[i] = 0; // its plant is gone (or the cell was never one's): just material now
+    // Its plant is gone: the remains just stand there, still as grown as they were. A
+    // scene's tree stays as it is.
+    G.aux[i] = id !== 0 ? GROWN_MARK | LEFTOVER : a & (GROWN_MARK | LEFTOVER);
     return;
   }
   p.cells[id]++;
   const sp = p.species[id];
   if (t === LEAVES || t === NEEDLES) p.leaves[id]++;
   const g = G;
+  if ((g.flags[i] & FLAG_BURNING) !== 0) return; // on fire: it neither grows nor drinks
   if (g.temp[i] <= FROST && HARDY[sp] === 0) {
     p.state[id] = PLANT_DEAD;
     if (LEAFY[t] === 1) {
@@ -919,22 +1239,20 @@ function part(i: number, t: number, a: number): void {
       }
     }
   }
-  // After a drought, branches grow their leaves back.
-  if (
-    role === R_LIMB &&
-    p.dry[id] === 0 &&
-    p.water[id] > 0.3 &&
-    p.leaves[id] * 8 < p.peak[id] * 7 &&
-    RNG.chance(0.01)
-  ) {
+  // After a drought, branches grow their leaves back (an oak's a small new crown each).
+  if (role === R_LIMB && (due & DUE_LEAVES) !== 0 && RNG.chance(0.01)) {
+    if (sp === SP_OAK) {
+      g.aux[i] = packAux(id, R_CROWN, 0, 4, 4);
+      return;
+    }
     const k = i + OFF[RNG.int(4) * 2];
-    if (g.type[k] === EMPTY) place(k, LEAVES, id);
+    if (g.type[k] === EMPTY || looseSeed(k)) place(k, LEAVES, id);
   }
 }
 
-/** A root (or a mushroom's stalk) drinks from wet soil within 3 cells: two samples a pass. */
+/** A root (or a mushroom's stalk) drinks from the soil within 3 cells (plain dirt feeds only some species): two samples a pass. */
 function drink(i: number, id: number, sp: number): void {
-  const type = G.type;
+  const { type, aux } = G;
   const x0 = i % size;
   const y0 = (i / size) | 0;
   let w = P.water[id];
@@ -943,10 +1261,12 @@ function drink(i: number, id: number, sp: number): void {
     const x = x0 + (r & 7) - 3;
     const y = y0 + ((r >>> 3) & 7) - 3;
     if (x < 0 || y < 0 || x >= size || y >= size) continue;
-    const t = type[y * size + x];
+    const j = y * size + x;
+    const t = type[j];
     if (MOIST[t] === 1) w += DRINK;
-    // Roots lie in the soil too, so in a crowded meadow they count as dirt.
-    else if ((t === DIRT || t === ROOT) && DIRT_FED[sp] === 1 && w < DIRT_CAP) w += DIRT_DRINK;
+    // Other plants' roots lie in the soil too, so in a crowded meadow they count as dirt.
+    else if ((t === DIRT || (t === ROOT && (aux[j] & ID_MASK) !== id)) && w < DIRT_CAP[sp])
+      w += DIRT_DRINK;
   }
   P.water[id] = w < 1 ? w : 1;
 }
@@ -954,13 +1274,26 @@ function drink(i: number, id: number, sp: number): void {
 /** A leaf of a grown tree or bush hangs a fruit below itself. */
 function hangFruit(i: number, id: number, sp: number): void {
   const j = i + OFF[downDir < 0 ? 0 : downDir];
-  if (G.type[j] !== EMPTY || !RNG.chance(0.08)) return;
+  const inWay = looseSeed(j);
+  if ((G.type[j] !== EMPTY && !inWay) || !RNG.chance(0.08)) return;
+  if (sp === SP_OAK && !clearFall(j)) return;
   const m = FRUIT_MAT[sp];
+  if (inWay) pushSeed(j, false);
   placeCell(G, j, m, RNG.next());
   G.aux[j] = packAux(id, R_FRUIT);
   P.fruit[id]++;
   P.due[id] &= ~DUE_FRUIT;
   reportCreated(EV, m, j);
+}
+
+/** True if fruit falling from j reaches the ground: no branches or leaves of a tree in its way. */
+function clearFall(j: number): boolean {
+  const type = G.type;
+  const step = OFF[downDir < 0 ? 0 : downDir];
+  let c = j;
+  while (type[c] === EMPTY || KIND[type[c]] === K_SEED) c += step; // ends at the glass at the latest
+  const t = type[c];
+  return t !== LEAVES && t !== NEEDLES && t !== WOOD;
 }
 
 /** Hanging fruit: a shake knocks it loose, and so does losing its branch; ripe berries drop by themselves. */
@@ -993,13 +1326,17 @@ function loosen(i: number): void {
   G.vy[i] = 0;
 }
 
-/** True if the next n cells from i along dir are all water seaweed grows in (or seaweed). */
+/**
+ * True if the next n cells from i along dir are all water seaweed grows in (or seaweed).
+ * Loose seeds among them count as water, if there is water beyond them too.
+ */
 function seaAbove(i: number, dir: number, n: number): boolean {
   const type = G.type;
   const mask = G.mask;
   const step = OFF[dir];
-  for (let k = 0, c = i + step; k < n; k++, c += step) {
+  for (let k = 0, c = i + step; k < n || looseSeed(c - step); k++, c += step) {
     if (c < 0 || c >= type.length || mask[c] === 0) return false;
+    if (looseSeed(c)) continue;
     const t = type[c];
     if (SEA[t] === 0 && t !== SEAWEED) return false;
   }
@@ -1025,7 +1362,7 @@ function actTip(i: number, id: number, sp: number): number {
     case R_STEM:
       return stem(i, id, sp, dir, count, extra);
     case R_BRANCH:
-      return branch(i, id, sp, dir, count);
+      return branch(i, id, sp, dir, count, extra);
     case R_CROWN:
       return crown(i, id, sp, dir, count, extra);
     case R_ROOT:
@@ -1045,7 +1382,7 @@ function stem(
   count: number,
   extra: number,
 ): number {
-  const type = G.type;
+  if (sp === SP_OAK) return trunk(i, id, dir, count + (extra << 5));
   if (sp === SP_SEAWEED) {
     // Up through the sea until it is `extra` cells under the surface.
     if (!seaAbove(i, dir, extra + 1)) {
@@ -1057,19 +1394,16 @@ function stem(
     return -1;
   }
   let d = dir;
-  if (sp === SP_OAK && RNG.chance(0.06)) d = (dir + ((RNG.next() & 1) === 1 ? 1 : 7)) & 7;
-  else if (sp === SP_SEAWEED) {
+  if (sp === SP_SEAWEED) {
     // Strands zigzag as they rise.
     const phase = count & 3;
     if (phase === 1) d = (dir + 1) & 7;
     else if (phase === 3) d = (dir + 7) & 7;
   }
   let j = i + OFF[d];
-  let into = type[j];
-  if (!canGrow(into, sp)) {
+  if (!canGrow(j, sp)) {
     j = i + OFF[dir];
-    into = type[j];
-    if (!canGrow(into, sp)) {
+    if (!canGrow(j, sp)) {
       // Blocked: wait a little, then finish where it is.
       if (RNG.chance(0.1)) finishStem(i, id, sp, dir);
       return -1;
@@ -1084,7 +1418,7 @@ function stem(
     const left = (ne & 1) === 1;
     const side = left ? (dir + 2) & 7 : (dir + 6) & 7;
     const at = j + OFF[side] * (left ? 1 : 2);
-    if (canGrow(type[at], sp))
+    if (canGrow(at, sp))
       place(at, CACTUS, packAux(id, R_ARM, side, 1 + RNG.int(2), 2 + RNG.int(3)));
     ne--;
   }
@@ -1092,18 +1426,6 @@ function stem(
   G.aux[i] = id;
 
   switch (sp) {
-    case SP_OAK: {
-      // A trunk two wide at the bottom, branching in its upper half, the lower
-      // branches longest: a wide crown.
-      if (nc > 16) grow(j + OFF[(dir + 2) & 7], WOOD, id, id, sp);
-      if (nc >= 2 && nc <= 16 && RNG.chance(0.35)) {
-        const turn = RNG.chance(0.7) ? 1 : 2;
-        const bd = (dir + ((nc & 1) === 1 ? turn : 8 - turn)) & 7;
-        const len = Math.min(9, 3 + (nc >> 1)) + RNG.int(2);
-        grow(j + OFF[bd], WOOD, packAux(id, R_BRANCH, bd, len), id, sp);
-      }
-      break;
-    }
     case SP_PINE: {
       // Needle branches on both sides, longer lower down: a cone.
       if (ne === 0 && nc >= 1) {
@@ -1125,13 +1447,89 @@ function stem(
       if (form === F_SPIKE && nc >= 1 && nc <= 3) {
         // Florets down the top of the stem, on alternate sides.
         const k = j + OFF[(dir + ((nc & 1) === 1 ? 2 : 6)) & 7];
-        if (canGrow(G.type[k], sp)) placeFlower(k, id, R_NONE, P.colour[id] & 7);
+        if (canGrow(k, sp)) placeFlower(k, id, R_NONE, P.colour[id] & 7);
       } else if ((nc === 2 || (nc === 4 && form !== F_SPIKE)) && RNG.chance(0.6))
         grow(j + OFF[(dir + (RNG.chance(0.5) ? 2 : 6)) & 7], STEM, id, id, sp); // a leaf
       break;
     }
   }
   return j;
+}
+
+/** How wide an oak's trunk is with `left` steps to go: thinner towards the top. */
+function trunkWidth(left: number): number {
+  return left < 6 ? 1 : left < 14 ? 2 : 3 + (((left - 14) / 20) | 0);
+}
+
+/**
+ * An oak's trunk grows a step, `left` steps from its top: a row of wood as wide as
+ * the tree is tall, and in the upper part branches to both sides, the lower ones longest.
+ * The plant's colour field holds the trunk's whole height.
+ */
+function trunk(i: number, id: number, dir: number, left: number): number {
+  if (left === 0) {
+    finishStem(i, id, SP_OAK, dir);
+    return -1;
+  }
+  const height = P.colour[id];
+  if (left === height) trunkFoot(i, id, dir, trunkWidth(left) + 1);
+  left--;
+  const a = packAux(id, R_STEM, dir, left & 31, left >> 5);
+  // Up, now and then a step aside; round something in its way if it can.
+  const lean = (RNG.next() & 1) === 1 ? 1 : 7;
+  let j = i + OFF[RNG.chance(0.08) ? (dir + lean) & 7 : dir];
+  if (!growWood(j, a, id, true)) {
+    j = i + OFF[dir];
+    if (!growWood(j, a, id, true)) {
+      j = i + OFF[(dir + lean) & 7];
+      if (!growWood(j, a, id, true)) {
+        // Blocked: wait a little, then finish where it is.
+        if (RNG.chance(0.1)) finishStem(i, id, SP_OAK, dir);
+        return -1;
+      }
+    }
+  }
+  G.aux[i] = id;
+
+  const w = trunkWidth(left);
+  const l = trunkSide(j, id, dir, 2, w >> 1);
+  const r = trunkSide(j, id, dir, 6, (w - 1) >> 1);
+  const zone = Math.max(10, height * OAK_BRANCHED);
+  // A branch every third step or so, left and right in turn.
+  if (left >= 3 && left <= zone && left % 3 === 0 && RNG.chance(0.85)) {
+    const onLeft = left % 2 === 1;
+    const turn = RNG.chance(0.6) ? 2 : 1;
+    const bd = (dir + (onLeft ? turn : 8 - turn)) & 7;
+    const from = j + (onLeft ? OFF[(dir + 2) & 7] * l : OFF[(dir + 6) & 7] * r);
+    const reach = Math.max(3, height * 0.27) * (0.55 + 0.45 * Math.min(1, (left / zone) * 1.6));
+    const len = (reach | 0) + RNG.int(3);
+    growWood(from + OFF[bd], packAux(id, R_BRANCH, bd, len, len > 9 ? len >> 1 : 0), id, false);
+  }
+  return j;
+}
+
+/** Widens the trunk at j by up to n cells to one side (turn from up: 2 or 6). Returns how many it grew. */
+function trunkSide(j: number, id: number, dir: number, turn: number, n: number): number {
+  const step = OFF[(dir + turn) & 7];
+  // Growing at a slant, rows of cells leave gaps between them: filled from below.
+  const gap = (dir & 1) === 1 ? OFF[(dir + 3) & 7] : 0;
+  if (gap !== 0) growWood(j + gap, id, id, true);
+  for (let k = 1; k <= n; k++) {
+    if (!growWood(j + step * k, id, id, true)) return k - 1;
+    if (gap !== 0) growWood(j + step * k + gap, id, id, true);
+  }
+  return n;
+}
+
+/** The foot of the trunk: a row of wood round the seed, wider by a cell a side, down to the ground where that falls away. */
+function trunkFoot(i: number, id: number, dir: number, w: number): void {
+  const down = OFF[(dir + 4) & 7];
+  for (let turn = 2; turn <= 6; turn += 4) {
+    const n = trunkSide(i, id, dir, turn, turn === 2 ? (w + 1) >> 1 : w >> 1);
+    const step = OFF[(dir + turn) & 7];
+    for (let k = 1; k <= n; k++)
+      for (let d = 1; d <= 4 && growWood(i + step * k + down * d, id, id, true); d++);
+  }
 }
 
 /** Turns from up: each flower form's petals round its centre, and a bush's branches in the order they are tried. */
@@ -1164,7 +1562,7 @@ function finishStem(i: number, id: number, sp: number, dir: number): void {
       placeFlower(i, id, R_BLOOM, form === F_DAISY || form === F_BIG ? CENTRE[col] : col);
       for (let s = 0; s < petals.length; s++) {
         const k = i + OFF[(dir + petals[s]) & 7];
-        if (canGrow(g.type[k], sp)) placeFlower(k, id, R_NONE, col);
+        if (canGrow(k, sp)) placeFlower(k, id, R_NONE, col);
       }
       break;
     }
@@ -1178,7 +1576,7 @@ function finishStem(i: number, id: number, sp: number, dir: number): void {
       break;
     }
     case SP_OAK:
-      g.aux[i] = packAux(id, R_CROWN, dir, 31, 7);
+      g.aux[i] = packAux(id, R_CROWN, dir, 31, 4 + (P.colour[id] >> 4));
       break;
     case SP_PINE: {
       const k = i + OFF[dir];
@@ -1187,7 +1585,7 @@ function finishStem(i: number, id: number, sp: number, dir: number): void {
     }
     case SP_CACTUS: {
       const k = i + OFF[dir];
-      if (canGrow(g.type[k], sp)) placeFlower(k, id, R_BLOOM, 0);
+      if (canGrow(k, sp)) placeFlower(k, id, R_BLOOM, 0);
       break;
     }
     case SP_MUSHROOM:
@@ -1196,15 +1594,24 @@ function finishStem(i: number, id: number, sp: number, dir: number): void {
   }
 }
 
-/** The first open cell straight above i (along up) within 31 cells, under nothing but solid ground; or -1. */
+/**
+ * The first open cell straight above i (along up) within 31 cells, under nothing but
+ * solid ground; or -1. Loose seeds lying on the ground there count as open.
+ */
 function surfaceAbove(i: number): number {
   const { type, mask } = G;
   const step = OFF[upDir];
+  let seeds = -1; // the lowest of the loose seeds just passed
   for (let k = 0, c = i + step; k < 31; k++, c += step) {
     if (c < 0 || c >= type.length || mask[c] === 0) return -1;
+    if (looseSeed(c)) {
+      if (seeds < 0) seeds = c;
+      continue;
+    }
     const t = type[c];
-    if (isAir(t)) return t === FIRE || t === SPARK ? -1 : c;
+    if (isAir(t)) return t === FIRE || t === SPARK ? -1 : seeds < 0 ? c : seeds;
     if (FLUID[t] === 1) return -1;
+    seeds = -1;
   }
   return -1;
 }
@@ -1221,12 +1628,12 @@ function mushroomCap(i: number, id: number, dir: number): void {
   capCell(i + 2 * r, id);
   capCell(c + l, id);
   capCell(c + r, id);
-  if (isAir(G.type[c])) place(c, MUSHROOM_CAP, packAux(id, R_BLOOM));
+  if (isAir(G.type[c]) || looseSeed(c)) place(c, MUSHROOM_CAP, packAux(id, R_BLOOM));
   else G.aux[i] = packAux(id, R_BLOOM);
 }
 
 function capCell(j: number, id: number): void {
-  if (isAir(G.type[j])) place(j, MUSHROOM_CAP, id);
+  if (isAir(G.type[j]) || looseSeed(j)) place(j, MUSHROOM_CAP, id);
 }
 
 /** One step from direction d towards direction target (unchanged if it is there or opposite). */
@@ -1236,7 +1643,14 @@ function towards(d: number, target: number): number {
   return diff < 4 ? (d + 1) & 7 : (d + 7) & 7;
 }
 
-function branch(i: number, id: number, sp: number, dir: number, count: number): number {
+function branch(
+  i: number,
+  id: number,
+  sp: number,
+  dir: number,
+  count: number,
+  thick: number,
+): number {
   const up = P.up[id];
   if (count === 0) {
     endBranch(i, id, sp, dir);
@@ -1246,13 +1660,24 @@ function branch(i: number, id: number, sp: number, dir: number, count: number): 
   if ((sp === SP_OAK || sp === SP_BUSH) && RNG.chance(0.3)) d = towards(dir, up);
   else if (sp === SP_PINE && RNG.chance(0.12)) d = towards(dir, (up + 4) & 7);
   const m = sp === SP_PINE ? NEEDLES : WOOD;
-  const a = packAux(id, R_BRANCH, dir, count - 1);
+  const a = packAux(id, R_BRANCH, dir, count - 1, thick > 0 ? thick - 1 : 0);
+  const oak = sp === SP_OAK;
   let j = i + OFF[d];
-  if (!grow(j, m, a, id, sp)) {
+  if (!(oak ? growWood(j, a, id, false) : grow(j, m, a, id, sp))) {
     j = i + OFF[dir];
-    if (!grow(j, m, a, id, sp)) {
+    if (!(oak ? growWood(j, a, id, false) : grow(j, m, a, id, sp))) {
       endBranch(i, id, sp, dir);
       return -1;
+    }
+  }
+  if (oak) {
+    if (thick > 0) growWood(j + OFF[(up + 4) & 7], packAux(id, R_LIMB), id, false);
+    // Long branches fork, up or out but never down.
+    if (count > 4 && RNG.chance(0.2)) {
+      const fd = RNG.chance(0.6) ? towards(dir, up) : (dir + ((RNG.next() & 1) === 1 ? 1 : 7)) & 7;
+      const off = (fd - up) & 7;
+      if (fd !== dir && (off <= 2 || off >= 6))
+        growWood(i + OFF[fd], packAux(id, R_BRANCH, fd, (count >> 1) + RNG.int(2)), id, false);
     }
   }
   G.aux[i] = sp === SP_PINE ? id : packAux(id, R_LIMB);
@@ -1260,13 +1685,21 @@ function branch(i: number, id: number, sp: number, dir: number, count: number): 
 }
 
 function endBranch(i: number, id: number, sp: number, dir: number): void {
-  if (sp === SP_OAK) G.aux[i] = packAux(id, R_CROWN, dir, 28, 4 + RNG.int(2));
+  if (sp === SP_OAK) G.aux[i] = packAux(id, R_CROWN, dir, 28, 4 + (P.colour[id] >> 5) + RNG.int(2));
   else if (sp === SP_BUSH) G.aux[i] = packAux(id, R_CROWN, dir, 6, 2);
   else G.aux[i] = id;
 }
 
 /** A crown fills leaves round itself, a few at a time, only next to its own plant (so leaves never float). */
-function crown(i: number, id: number, sp: number, dir: number, count: number, r: number): number {
+function crown(
+  i: number,
+  id: number,
+  sp: number,
+  dir: number,
+  count: number,
+  full: number,
+): number {
+  let r = full;
   const g = G;
   const { type, aux, mask } = g;
   const up = P.up[id];
@@ -1275,8 +1708,12 @@ function crown(i: number, id: number, sp: number, dir: number, count: number, r:
   const inv = ux !== 0 && uy !== 0 ? Math.SQRT1_2 : 1;
   const x0 = i % size;
   const y0 = (i / size) | 0;
+  // A big crown starts close round its branch, so that it comes out full.
+  if (count > 22) r = 2;
+  else if (count > 14 && r > 3) r = 3;
   const span = 2 * r + 1;
-  for (let k = 0; k < 8; k++) {
+  // An oak's crowns are dense, so that they close into one.
+  for (let k = sp === SP_OAK ? 24 : 8; k > 0; k--) {
     const dx = RNG.int(span) - r;
     const dy = RNG.int(span) - r;
     if (dx * dx + dy * dy > r * r + r) continue;
@@ -1286,7 +1723,7 @@ function crown(i: number, id: number, sp: number, dir: number, count: number, r:
     const y = y0 + dy;
     if (x < 1 || y < 1 || x >= size - 1 || y >= size - 1) continue;
     const j = y * size + x;
-    if (mask[j] === 0 || !canGrow(type[j], sp)) continue;
+    if (mask[j] === 0 || !canGrow(j, sp)) continue;
     let next = false;
     for (let d = 0; d < 8 && !next; d += 2) {
       const n = j + OFF[d];
@@ -1294,19 +1731,23 @@ function crown(i: number, id: number, sp: number, dir: number, count: number, r:
     }
     if (next) grow(j, LEAVES, id, id, sp);
   }
-  aux[i] = count > 1 ? packAux(id, R_CROWN, dir, count - 1, r) : packAux(id, R_LIMB);
+  aux[i] = count > 1 ? packAux(id, R_CROWN, dir, count - 1, full) : packAux(id, R_LIMB);
   return count > 1 ? i : -1;
 }
 
+/** True if a root can grow into cell j: soft ground, or a loose seed in it. */
+function rootable(j: number): boolean {
+  return SOIL[G.type[j]] === 1 || looseSeed(j);
+}
+
 function root(i: number, id: number, dir: number, count: number): number {
-  const type = G.type;
   G.aux[i] = id;
   if (count === 0) return -1;
   const d = RNG.chance(0.35) ? (dir + ((RNG.next() & 1) === 1 ? 1 : 7)) & 7 : dir;
   let j = i + OFF[d];
-  if (SOIL[type[j]] === 0) {
+  if (!rootable(j)) {
     j = i + OFF[dir];
-    if (SOIL[type[j]] === 0) return -1;
+    if (!rootable(j)) return -1;
   }
   place(j, ROOT, packAux(id, R_ROOT, dir, count - 1));
   return j;

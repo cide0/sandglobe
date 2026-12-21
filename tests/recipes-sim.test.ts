@@ -6,6 +6,7 @@ import {
   ACORN,
   AETHER,
   CHICKEN_EGG,
+  FISH_ROE,
   SEAWEED_SPORE,
   ASH,
   BERRIES,
@@ -38,7 +39,7 @@ import {
 } from '../src/sim/materials';
 import { DISCOVERIES, discoveryOfMaterial, isMakeable } from '../src/progress/recipes';
 import { step, type World } from '../src/sim/step';
-import { CHICK } from '../src/creatures/species';
+import { CHICK, FISH } from '../src/creatures/species';
 import { layEgg } from '../src/creatures/store';
 import { HATCH_TICKS } from '../src/creatures/update';
 import { fillRect, run, world } from './helpers';
@@ -263,6 +264,14 @@ const SCENARIOS: Record<string, Scenario> = {
       fillRect(w, 24, 20, 40, 20, SEAWEED_SPORE);
     },
   },
+  'cat-egg': {
+    ticks: HATCH_TICKS + 300,
+    setup: (w) => {
+      // Roe dropped on dry land: the fry hatches with no water in sight.
+      fillRect(w, 4, 50, 60, 61, DIRT);
+      egg(w, FISH, 32, 40);
+    },
+  },
   'mushroom-spores': {
     ticks: 1500,
     setup: (w) => {
@@ -467,6 +476,7 @@ describe('every makeable recipe works in the simulation', () => {
       'squirrel-egg': [DIRT, WATER, ACORN],
       'fish-roe': [SALT_WATER, SEAWEED_SPORE],
       'dog-egg': [DIRT, CHICKEN_EGG],
+      'cat-egg': [DIRT, FISH_ROE],
       dynamite: [GUNPOWDER, CLAY, LAVA],
     };
     const starting = new Set(['sand', 'water', 'dirt', 'snow', 'lava', 'grass-seeds']);

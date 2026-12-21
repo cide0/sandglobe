@@ -31,7 +31,7 @@ export interface Plants {
   readonly state: Uint8Array;
   /** Direction (0–7, see motion.ts DIR_X) the plant grows towards: away from gravity when it sprouted. */
   readonly up: Uint8Array;
-  /** Flowers: the petal colour (a shade of the flower palette, low 3 bits) and the bloom's form (bits 4–6). */
+  /** Flowers: the petal colour (a shade of the flower palette, low 3 bits) and the bloom's form (bits 4–6). Oaks: how tall the trunk grows. */
   readonly colour: Uint8Array;
   /** Water store, 0 to 1: its roots fill it, growing and living use it. */
   readonly water: Float32Array;

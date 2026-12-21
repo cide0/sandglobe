@@ -1,4 +1,5 @@
 import {
+  CAT_EGG,
   CHICKEN_EGG,
   DUCK_EGG,
   FISH_ROE,
@@ -27,7 +28,8 @@ export const FISH = 7;
 export const DOG = 8;
 /** Has no egg: a wiener dog that touches Aether turns into one (foals are born to a pair). */
 export const UNICORN = 9;
-export const SPECIES_COUNT = 10;
+export const CAT = 10;
+export const SPECIES_COUNT = 11;
 
 /**
  * Fish come in many kinds: each grown fish has a body form (its sheet in
@@ -59,6 +61,7 @@ export const SHEETS = [
   'fish',
   'wiener-dog',
   'unicorn',
+  'cat',
 ];
 
 /** Life stages. */
@@ -78,6 +81,7 @@ export const EGG_MATERIAL = Uint8Array.from([
   FISH_ROE,
   DOG_EGG,
   0,
+  CAT_EGG,
 ]);
 
 /** The species an egg material hatches into (0 for every other material). */
@@ -90,32 +94,33 @@ for (let s = 1; s < SPECIES_COUNT; s++)
  * animal bumps into and stands on. The sprite art matches it (see make-sprites.mjs).
  */
 export const BODY_W = Uint8Array.from([
-  0, 0, 0, 4, 4, 6, 4, 4, 6, 5, 3, 5, 4, 4, 7, 4, 4, 5, 4, 4, 6, 5, 4, 5, 4, 8, 12, 4, 8, 10,
+  0, 0, 0, 4, 4, 6, 4, 4, 6, 5, 3, 5, 4, 4, 7, 4, 4, 5, 4, 4, 6, 5, 4, 5, 4, 8, 12, 4, 8, 10, 4, 7,
+  10,
 ]);
 export const BODY_H = Uint8Array.from([
-  0, 0, 0, 5, 4, 6, 5, 4, 5, 3, 3, 4, 5, 3, 4, 5, 5, 7, 5, 4, 6, 3, 2, 3, 5, 4, 5, 5, 7, 8,
+  0, 0, 0, 5, 4, 6, 5, 4, 5, 3, 3, 4, 5, 3, 4, 5, 5, 7, 5, 4, 6, 3, 2, 3, 5, 4, 5, 5, 7, 8, 5, 6, 8,
 ]);
 
 /** Walking (or swimming, for fish) speed in cells per tick, for an adult; babies go 0.75 of it. */
-export const SPEED = Float32Array.from([0, 0.28, 0.25, 0.3, 0.08, 0.2, 0.45, 0.3, 0.32, 0.4]);
+export const SPEED = Float32Array.from([0, 0.28, 0.25, 0.3, 0.08, 0.2, 0.45, 0.3, 0.32, 0.4, 0.36]);
 /** How many rows of the body sit below the surface when it floats. */
-export const FLOAT_DEPTH = Uint8Array.from([0, 2, 1, 2, 2, 2, 2, 0, 2, 3]);
+export const FLOAT_DEPTH = Uint8Array.from([0, 2, 1, 2, 2, 2, 2, 0, 2, 3, 3]);
 /** Swims on purpose (paddles about in water); the others just float and head for land. */
-export const SWIMS = Uint8Array.from([0, 0, 1, 1, 1, 1, 0, 1, 1, 1]);
+export const SWIMS = Uint8Array.from([0, 0, 1, 1, 1, 1, 0, 1, 1, 1, 0]);
 /** Lives in water (fish): swims all through it, and flops about on land. */
-export const AQUATIC = Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+export const AQUATIC = Uint8Array.from([0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0]);
 /** Not hurt by deep cold. */
-export const COLD_PROOF = Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 1, 0, 0]);
+export const COLD_PROOF = Uint8Array.from([0, 0, 0, 0, 0, 1, 0, 1, 0, 0, 0]);
 /** Highest wall (cells) it hops over when walking into it; up to 2 it just steps up. */
-export const HOP = Uint8Array.from([0, 4, 4, 5, 3, 3, 5, 0, 3, 5]);
+export const HOP = Uint8Array.from([0, 4, 4, 5, 3, 3, 5, 0, 3, 5, 6]);
 /** Can stand on leaves and needles (frogs sit on them, squirrels run along branches). */
-export const PERCHES = Uint8Array.from([0, 0, 0, 1, 0, 0, 1, 0, 0, 0]);
+export const PERCHES = Uint8Array.from([0, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0]);
 
 /**
  * Grows angel wings for a while on touching Aether (the wiener dog turns into a
  * unicorn instead, and a unicorn is already magic).
  */
-export const WINGED = Uint8Array.from([0, 1, 1, 1, 1, 1, 1, 1, 0, 0]);
+export const WINGED = Uint8Array.from([0, 1, 1, 1, 1, 1, 1, 1, 0, 0, 1]);
 
 export function bodyW(species: number, stage: number): number {
   return BODY_W[species * 3 + stage];

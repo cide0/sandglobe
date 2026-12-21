@@ -3,6 +3,7 @@ import { eggFrame } from '../render/sprites';
 import { STICK_ICON, stickShade } from '../sim/dynamite';
 import { DYNAMITE, MATERIALS } from '../sim/materials';
 import { Rng } from '../util/rng';
+import { ITEM_PICTURES, PICTURE_SIZE } from './pictures';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
@@ -132,7 +133,8 @@ export function brushIcon(index: number): SVGSVGElement {
 /**
  * A grainy swatch of a material, drawn from its own palette with a fixed seed,
  * so the toolbar uses exactly the colours you will see in the globe. An egg is
- * drawn as the egg itself, as it looks in the globe, with nothing round it.
+ * drawn as the egg itself, as it looks in the globe, with nothing round it, and an
+ * item in ITEM_PICTURES as its picture.
  */
 export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -141,6 +143,20 @@ export function materialSwatch(material: number, pixels = 8): HTMLCanvasElement 
   c.className = 'swatch';
   c.setAttribute('aria-hidden', 'true');
   const ctx = c.getContext('2d')!;
+  const picture = ITEM_PICTURES[material];
+  if (picture !== undefined) {
+    c.classList.add('picture');
+    c.width = PICTURE_SIZE;
+    c.height = PICTURE_SIZE;
+    picture.rows.forEach((row, y) => {
+      for (let x = 0; x < row.length; x++) {
+        if (row[x] === '.') continue;
+        ctx.fillStyle = picture.colors[row[x]];
+        ctx.fillRect(x, y, 1, 1);
+      }
+    });
+    return c;
+  }
   const palette = MATERIALS[material].palette;
   const species = SPECIES_OF_EGG[material];
   if (species !== 0) {

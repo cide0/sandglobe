@@ -1,6 +1,7 @@
 import { emptyCell, FLAG_FLOW_LEFT, resetScene, type Grid } from './grid';
 import { EMPTY, START_TEMP, WALL } from './materials';
 import type { World } from './step';
+import { letGo } from '../creatures/hold';
 import { eraseCreatures, MAX_CREATURES, removeCreature } from '../creatures/store';
 
 /**
@@ -98,6 +99,7 @@ export function placeCell(g: Grid, i: number, material: number, random: number):
  * One step of the Clear animation: empties each filled cell with chance p, so the
  * contents dissolve in sparkles. Called with p = 1 on the last step, it empties the ball
  * and forgets its scene (a cleared volcano stops erupting, a cleared winter warms up).
+ * An animal the player is dragging is let go at once.
  * Returns the number of filled cells left.
  */
 export function dissolveStep(w: World, p: number): number {
@@ -112,6 +114,7 @@ export function dissolveStep(w: World, p: number): number {
     else left++;
   }
   const c = g.creatures;
+  letGo(c);
   for (let k = 0; k < MAX_CREATURES; k++) {
     if (c.species[k] === 0) continue;
     if (p >= 1 || rng.chance(p)) removeCreature(c, k);

@@ -13,7 +13,8 @@ import type { Rng } from '../util/rng';
  * down through its depth slowly, layer by layer. A burning cell that something covers
  * goes out: if it was oil flowing over it, the fire moves up onto that.
  *
- * On a fire cell FLAG_BURNING marks a flame from a pool fire: it leaves less smoke than
+ * On a fire cell FLAG_BURNING marks a flame from a pool fire (or off a burning plant,
+ * plantFire.ts, whose ash comes from the plant itself): it leaves less smoke than
  * fire does, and never ash (light ash would float on the oil and smother it). See gas.ts.
  */
 
@@ -135,8 +136,8 @@ export function burnSurface(g: Grid, rng: Rng, events: SimEvents, i: number): vo
   }
 }
 
-/** Puts a short pool flame (no ash) into cell i. */
-function flame(g: Grid, rng: Rng, events: SimEvents, i: number): void {
+/** Puts a short flame that leaves no ash into cell i (off a pool, or a plant: plantFire.ts). */
+export function flame(g: Grid, rng: Rng, events: SimEvents, i: number): void {
   placeCell(g, i, FIRE, rng.next());
   g.flags[i] |= FLAG_BURNING;
   g.life[i] = FLAME_LIFE + rng.int(FLAME_SPREAD + 1);
