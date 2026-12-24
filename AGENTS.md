@@ -51,6 +51,8 @@ Inside any per-cell loop (sim tick, renderer):
 
 Lint, type-check, tests and build pass locally (the pipeline only builds and deploys). The feature is checked in the browser with the Claude in Chrome extension, including a phone-sized window, and then handed to the user to verify.
 
+Keep `README.md` up to date: when a change adds or changes a relevant user-visible feature (a mode, control, shortcut, animal, plant, scene, sharing option), a setup step or an npm script, update the README in the same change, in its existing style. Small polish (styling, animations, bug fixes) doesn't need a README entry.
+
 ## Workflow for every step and every new feature
 
 1. Build it, then run `npm run lint`, `npm run typecheck`, `npm test`, `npm run build`.
